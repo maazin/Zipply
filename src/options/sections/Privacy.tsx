@@ -52,7 +52,7 @@ export function Privacy({ onChanged }: { onChanged: () => void }) {
   }
 
   return (
-    <Section id="privacy" title="Privacy and data" intro="Your profile and resumes are encrypted in this browser (AES-GCM). There's no Zipply server.">
+    <Section id="privacy" title="Privacy and data" intro="Profile, resumes, private notes, follow-up dates and saved descriptions are encrypted in this browser. Basic tracker records and pending sync operations are stored locally in readable form.">
       <div className="flex flex-col gap-6">
         <div>
           <h3 className="text-sm font-semibold">Passphrase</h3>

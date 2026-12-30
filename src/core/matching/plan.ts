@@ -87,7 +87,7 @@ export function resolveValue(
   if (CHOICE.has(f.kind) && f.options.length) {
     const pick = pickOption(f.options, value, { boolean: def.boolean })
     if (pick.index < 0) {
-      return { ...base, action: 'skip', status: 'skipped', reason: `No option matches "${value}"` }
+      return { ...base, action: 'skip', status: 'skipped', reason: 'No option matches the saved answer' }
     }
     return {
       ...base,
@@ -102,7 +102,7 @@ export function resolveValue(
   if (f.kind === 'date') {
     // input[type=date] wants YYYY-MM-DD.
     const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : /^\d{4}-\d{2}$/.test(value) ? `${value}-01` : ''
-    if (!iso) return { ...base, action: 'skip', status: 'skipped', reason: `"${value}" isn't a date` }
+    if (!iso) return { ...base, action: 'skip', status: 'skipped', reason: 'The saved answer is not a date' }
     return { ...base, action: 'fill', status, value: iso }
   }
 
@@ -128,7 +128,7 @@ export function planFields(fields: FieldDescriptor[], profile: Profile, opts: Pl
       else plans.set(f.zid, {
         ...base, ...answer, action: 'fill', status: 'low', confidence: 1,
         optionIndex: f.options.findIndex(o => o.toLowerCase() === answer.value.toLowerCase()),
-        reason: 'Check this answer (' + country + '): ' + answer.value,
+        reason: 'Check this answer (' + country + ')',
       })
       continue
     }

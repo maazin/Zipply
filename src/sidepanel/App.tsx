@@ -6,6 +6,9 @@ import { computeVerdict } from '@/core/score/verdict'
 import { appliedLine } from '@/core/score/applied'
 import { getProfile, listResumes } from '@/lib/repo'
 import { isLocked, unlock } from '@/lib/keys'
+import { liveQuery } from 'dexie'
+import { syncLabels, syncState } from '@/lib/tracker'
+import { isSensitive } from '@/shared/profileKeys'
 import { runChecks, type ChecksResult } from '@/lib/checks'
 import { continuesJob, mergePostingInto } from '@/core/jobContext'
 import { ResumeRanking } from '@/ui/ResumeRanking'
@@ -86,11 +89,11 @@ export function App() {
   const [undoFrame, setUndoFrame] = useState<number | null>(null)
   const [undoNote, setUndoNote] = useState('')
   const [checks, setChecks] = useState<ChecksResult | null>(null)
+  const [manualResume, setManualResume] = useState(false)
   const [resumeId, setResumeId] = useState<string | null>(null)
   const [reports, setReports] = useState<FieldReport[] | null>(null)
   const [filling, setFilling] = useState(false)
   const [logState, setLogState] = useState<LogResult | null>(null)
-  const [queue, setQueue] = useState(0)
   const [error, setError] = useState('')
   const [nonce, setNonce] = useState(0)
 
@@ -136,7 +139,8 @@ export function App() {
     setFrames(scan.frames)
     setAts(scan.ats)
     setUndoFrame(scan.frames.find(f => f.scan?.canUndo)?.frameId ?? null)
-    setQueue(state.queue)
+    const restored = scan.frames.flatMap(f => (f.scan?.reports ?? []).map(r => ({ ...r, frameId: f.frameId })))
+    if (restored.length) setReports(restored)
     setArmed(state.auto)
     // On the application form, keep the job you came from (its description,
     // score and resume ranking) rather than the bare form page.
@@ -144,16 +148,20 @@ export function App() {
     // The "thank you" page after a submit is still that job.
     const confirmed = scan.frames.some((f) => f.scan?.confirmation)
     const form = scan.frames.some((f) => (f.scan?.fields ?? 0) > 0)
-    const current = job && (confirmed || continuesJob(job, scan.posting, Date.now(), { form })) ? mergePostingInto(job.posting, scan.posting) : scan.posting
+    const continuing = job && (confirmed || continuesJob(job, scan.posting, Date.now(), { form }))
+    const current = continuing ? mergePostingInto(job.posting, scan.posting) : scan.posting
     setPosting(current)
-    if (job?.loggedAppId && current && job.posting.url === current.url) setLogState({ ok: true, appId: job.loggedAppId })
-    setPhase('ready')
+    if (continuing && job.loggedAppId) setLogState({ ok: true, appId: job.loggedAppId })
+    setManualResume(Boolean(continuing && job.manualResume))
     if (current) {
       const c = await runChecks(current, p)
       if (stale()) return
       setChecks(c)
-      setResumeId(c.best?.resumeId ?? rs.find((r) => r.isDefault)?.id ?? rs[0]?.id ?? null)
+      const chosen = continuing && (job.manualResume || state.auto || job.filledAt) ? rs.find(r => r.id === job.resumeId) : null
+      if (c.applied.alreadyApplied) setLogState({ ok: true, appId: c.applied.alreadyApplied.appId })
+      setResumeId(chosen?.id ?? c.best?.resumeId ?? rs.find((r) => r.isDefault)?.id ?? rs[0]?.id ?? null)
     } else setResumeId(rs.find((r) => r.isDefault)?.id ?? rs[0]?.id ?? null)
+    setPhase('ready')
   }, [])
 
   useEffect(() => {
@@ -231,14 +239,14 @@ export function App() {
 
   // Keep the worker's job context current (used for logging and AI drafts).
   useEffect(() => {
-    if (!tab?.id || !posting) return
+    if (!tab?.id || !posting || !checks) return
     const tag = resumes.find((r) => r.id === resumeId)?.tag || resumes.find((r) => r.id === resumeId)?.name || ''
     send({
       type: 'job:set',
       tabId: tab.id,
-      job: { posting, ats, resumeId, resumeTag: tag, match, verdict, redFlags: checks?.redFlags ?? null, applied: checks?.applied ?? null },
+      job: { posting, ats, resumeId, manualResume, resumeTag: tag, match, verdict, redFlags: checks?.redFlags ?? null, applied: checks?.applied ?? null },
     }).catch(() => undefined)
-  }, [tab?.id, posting, ats, resumeId, match, verdict, checks, resumes])
+  }, [tab?.id, posting, ats, resumeId, manualResume, match, verdict, checks, resumes])
 
   const [armed, setArmed] = useState(false)
   const [paused, setPaused] = useState(false)
@@ -345,14 +353,18 @@ export function App() {
 
   const hasForm = frames.some((f) => ((f as FrameInfo & { scan?: ScanResult | null }).scan?.fields ?? f.fields) > 0)
 
-  return (
-    <Shell>
-      <JobHeader title={posting?.title || 'This page'} company={posting?.company || (tab?.url ? new URL(tab.url).hostname : '')} location={posting?.location ?? ''} ats={ats} />
-
+  function chooseResume(id: string) {
+    if (filling || id === resumeId) return
+    // Changing the selection invalidates the previously armed file.
+    if (armed) void pause()
+    setResumeId(id)
+    setManualResume(true)
+  }
+  const assessment = <>
       {checks && verdict && <VerdictCard checks={checks} verdict={verdict} score={checks.thin || !match ? null : match.score} />}
 
       {checks && match && (
-        <MatchCard key={posting?.url + '|' + resumeId} checks={checks} match={match} resumeId={resumeId} onResume={setResumeId} tabId={tab!.id!} />
+        <MatchCard key={posting?.url + '|' + resumeId} checks={checks} match={match} resumeId={resumeId} onResume={chooseResume} tabId={tab!.id!} />
       )}
       {posting && !checks?.matches.length && resumes.length === 0 && (
         <Card className="p-4 text-sm text-muted">
@@ -360,7 +372,19 @@ export function App() {
         </Card>
       )}
 
-      <div className="flex flex-col gap-2">
+    </>
+  return (
+    <Shell>
+      <JobHeader title={posting?.title || 'This page'} company={posting?.company || (tab?.url ? new URL(tab.url).hostname : '')} location={posting?.location ?? ''} ats={ats} />
+      {!hasForm && assessment}
+      <div className={cx('flex flex-col gap-2', hasForm && 'sticky top-0 z-10 bg-surface p-2 shadow-sm rounded-xl')}>
+        {resumes.length > 0 && <label className="flex items-center gap-2 text-xs font-medium">
+          Resume
+          <Select aria-label="Selected resume" className="min-w-0 flex-1" value={resumeId ?? ''} disabled={filling}
+            onChange={e => chooseResume(e.target.value)}>
+            {resumes.map(r => <option key={r.id} value={r.id}>{r.tag ? r.tag + ' · ' : ''}{r.name}</option>)}
+          </Select>
+        </label>}
         <div className="flex gap-2">
           <Button variant="primary" size="lg" className="min-w-0 flex-1" onClick={() => fill()} disabled={filling || (!hasForm && (!posting || armed))}>
             {filling ? <><Spinner /> Filling…</> : <><Icon name="bolt" size={16} /><span className="truncate">{hasForm ? 'Fill this page' : armed ? 'Will fill the application' : 'Fill the application when it opens'}</span></>}
@@ -387,7 +411,8 @@ export function App() {
       {undoNote && <p role="status" className="text-xs text-muted">{undoNote}</p>}
       {reports && <FieldList reports={reports} tabId={tab!.id!} onReplace={(zid) => fill([zid])} busy={filling} />}
 
-      <LogRow tabId={tab!.id!} state={logState} onLogged={setLogState} queue={queue} hasPosting={Boolean(posting)} />
+      {hasForm && assessment}
+      <LogRow tabId={tab!.id!} state={logState} onLogged={setLogState} hasPosting={Boolean(posting)} />
 
       {hasForm && <CaptureForm tabId={tab!.id!} frames={frames} host={tab?.url ? new URL(tab.url).hostname : 'page'} profile={profile} />}
 
@@ -414,6 +439,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <Logo size={22} />
           Zipply
         </span>
+        <button className="ml-auto mr-3 text-xs font-medium text-accent" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html#applications') })}>Applications</button>
         <button aria-label="Profile and settings" title="Profile and settings" onClick={openProfile} className="rounded-md p-1 text-muted hover:bg-sunken hover:text-ink">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
         </button>
@@ -478,12 +504,15 @@ function VerdictCard({ checks, verdict, score }: { checks: ChecksResult; verdict
         <ScoreRing score={score} label="match" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <span className={cx('rounded-full px-2.5 py-0.5 text-sm font-semibold ring-1 ring-inset', VERDICT_TONE[verdict.verdict])}>{verdict.verdict}</span>
+            <span className={cx('rounded-full px-2.5 py-0.5 text-sm font-semibold ring-1 ring-inset', VERDICT_TONE[verdict.verdict])}>{checks.thin && !verdict.blockers.length ? 'Unscored' : verdict.verdict}</span>
             <button className="rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-sunken hover:text-ink" onClick={() => setOpen(!open)} aria-expanded={open}>
               {open ? 'Hide' : 'Details'}
             </button>
           </div>
           <p className="mt-1.5 text-[13px] leading-snug text-muted">{verdict.reason}</p>
+          {checks.thin && <p data-testid="thin-posting" className="mt-1 text-xs text-muted">
+            {verdict.blockers.length > 0 && 'Need more job details. '}Expand the listing or paste a fuller description under Resumes.
+          </p>}
         </div>
       </div>
 
@@ -542,11 +571,6 @@ function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: Check
         </button>
       </div>
 
-      {checks.thin && (
-        <p className="mt-2 text-xs text-muted" data-testid="thin-posting">
-          Not enough of the description to score. Expand it on the page, or paste it under Resumes → Compare.
-        </p>
-      )}
 
       {!checks.thin && checks.matches.length > 1 && (
         <div className="mt-3 border-t border-line pt-3">
@@ -574,6 +598,7 @@ function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: Check
               <div className="mt-1.5 flex flex-wrap gap-1">{match.matched.slice(0, TOP_MATCHES).map((k) => <Chip key={k} tone="ok"><Icon name="check" size={11} />{k}</Chip>)}</div>
             </div>
           )}
+          {!!match.requiredMissing?.length && <p className="text-xs text-warn">Required skills missing from this resume · {match.requiredMissing.join(', ')}</p>}
           {match.canAdd.length > 0 && (
             <div>
               <Label>Can add · you have these</Label>
@@ -629,8 +654,10 @@ function StatusIcon({ r }: { r: FieldReport }) {
 }
 
 function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]; tabId: number; onReplace: (id: string) => void; busy: boolean }) {
-  const filled = reports.filter((r) => r.status === 'filled').length
-  const check = reports.filter((r) => r.status === 'low' || r.status === 'draft').length
+  const [expanded, setExpanded] = useState(false)
+  const routine = reports.filter(r => rank(r) === 3).length
+  const filled = reports.filter(r => !r.missing && r.status !== 'skipped').length
+  const check = reports.filter(r => rank(r) === 1).length
   const missing = reports.filter((r) => r.missing).length
   const sorted = [...reports].sort((a, b) => rank(a) - rank(b))
   return (
@@ -643,13 +670,13 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
         </div>
         {/* Filled, then to check, then required and empty; the rest is what's left for you. */}
         <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-sunken" aria-hidden>
-          <span className="bg-ok" style={{ width: `${(filled / Math.max(1, reports.length)) * 100}%` }} />
+          <span className="bg-ok" style={{ width: `${(routine / Math.max(1, reports.length)) * 100}%` }} />
           <span className="bg-warn" style={{ width: `${(check / Math.max(1, reports.length)) * 100}%` }} />
           <span className="bg-bad" style={{ width: `${(missing / Math.max(1, reports.length)) * 100}%` }} />
         </div>
       </div>
       <ul className="max-h-[50vh] overflow-y-auto py-1">
-        {sorted.map((r, i) => (
+        {sorted.filter(r => expanded || rank(r) < 3).map((r, i) => (
           <li key={`${r.frameId}:${r.zid}:${i}`} className="flex items-start">
             <button
               disabled={!r.zid}
@@ -670,13 +697,35 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
                 )}
               </span>
             </button>
+            {r.status !== 'skipped' && <Answer key={r.label} report={r} tabId={tabId} />}
             {r.canReplace && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onReplace(r.zid)}>Replace</Button>}
             {r.askAi && r.status === 'skipped' && <AskAi report={r} tabId={tabId} />}
           </li>
         ))}
       </ul>
+      {routine > 0 && <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Hide' : 'Show'} {routine} other filled answers
+      </Button>}
     </Card>
   )
+}
+
+// Read only the selected answer from its frame. Never write values to reports or storage.
+function Answer({ report, tabId }: { report: FieldReport; tabId: number }) {
+  const [revealed, setRevealed] = useState<{ report: FieldReport; text: string } | null>(null)
+  const visible = revealed?.report === report
+  const sources = { file: 'Resume file', adapter: 'Profile · site rule', rules: 'Profile rule', 'ai-map': 'AI match', 'ai-draft': 'AI answer', none: 'Form' }
+  return <div className="max-w-[48%] px-2 py-1 text-xs">
+    <div className="text-muted">{sources[report.source]}</div>
+    {visible && <p className="whitespace-pre-wrap break-words">{revealed.text}</p>}
+    <button className="text-accent" aria-label={(visible ? 'Hide ' : 'Reveal ') + report.label} onClick={async () => {
+      if (visible) return setRevealed(null)
+      const result = await sendToFrame<{ value: string } | null>(tabId, report.frameId ?? 0, {
+        type: 'review', zid: report.zid, label: report.label,
+      }).catch(() => null)
+      setRevealed({ report, text: result ? result.value || 'Empty' : 'Check the form' })
+    }}>{visible ? 'Hide' : '•••• Reveal'}</button>
+  </div>
 }
 
 /** Answer one question the fill left: an AI pick for a choice, a draft for a written one. */
@@ -710,19 +759,30 @@ function AskAi({ report, tabId }: { report: FieldReport; tabId: number }) {
 
 function rank(r: FieldReport) {
   if (r.missing) return 0
-  if (r.status === 'draft' || r.status === 'low') return 1
   if (r.status === 'skipped') return 2
+  if (r.status === 'draft' || r.status === 'low' || r.source.startsWith('ai-') || (r.key && isSensitive(r.key))) return 1
   return 3
 }
 
-function LogRow({ tabId, state, onLogged, queue, hasPosting }: { tabId: number; state: LogResult | null; onLogged: (r: LogResult) => void; queue: number; hasPosting: boolean }) {
+function LogRow({ tabId, state, onLogged, hasPosting }: { tabId: number; state: LogResult | null; onLogged: (r: LogResult) => void; hasPosting: boolean }) {
   const [busy, setBusy] = useState(false)
+  const [sync, setSync] = useState('')
+  useEffect(() => {
+    const id = state?.appId
+    setSync('')
+    if (!id) return
+    const sub = liveQuery(async () => {
+      const row = await db.applied.where('appId').equals(id).first()
+      return row ? syncLabels[syncState(row, await db.queue.toArray())] : ''
+    }).subscribe(setSync)
+    return () => sub.unsubscribe()
+  }, [state?.appId])
   return (
     <div className={cx('flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-[13px]', state?.ok ? 'border-ok/25 bg-ok/8' : 'border-dashed border-line')}>
       {state?.ok ? (
         <span className="flex items-center gap-2 font-medium text-ok">
           <span className="grid size-5 place-items-center rounded-full bg-ok/15"><Icon name="check" size={12} /></span>
-          {state.duplicate ? 'Already in your sheet' : state.queued ? 'Logged, waiting to sync' : 'Logged to your sheet'}
+          {sync || 'Saved locally'}
         </span>
       ) : (
         <span className="flex min-w-0 items-center gap-2 text-muted">
@@ -740,7 +800,6 @@ function LogRow({ tabId, state, onLogged, queue, hasPosting }: { tabId: number; 
           Log this job
         </Button>
       )}
-      {queue > 0 && <span className="text-xs text-warn">{queue} waiting to sync</span>}
     </div>
   )
 }
@@ -805,7 +864,8 @@ function SinceLastTime() {
     }))
     setEvents(await db.events.orderBy('at').reverse().filter((e) => !e.seen && e.at > Date.now() - EVENT_DAYS * day).toArray())
     setUnmatched(await db.unmatched.orderBy('at').reverse().toArray())
-    setApps(await db.applied.orderBy('dateApplied').reverse().limit(200).toArray())
+    // Even older applications can be candidates for a message under review.
+    setApps(await db.applied.orderBy('dateApplied').reverse().toArray())
   }, [])
 
   useEffect(() => {
@@ -898,8 +958,8 @@ function SinceLastTime() {
 
 function Unmatched({ u, apps, onDone }: { u: UnmatchedEmail; apps: AppliedEntry[]; onDone: () => void }) {
   const [meta, setMeta] = useState<{ from: string; subject: string; date: string } | null>(null)
-  const [appId, setAppId] = useState(u.candidates[0] ?? '')
-  const [status, setStatus] = useState('Received')
+  const [appId, setAppId] = useState(u.candidates.length === 1 ? u.candidates[0] : '')
+  const [status, setStatus] = useState<string>(u.suggestedStatus ?? 'Received')
   useEffect(() => {
     send<{ from: string; subject: string; date: string } | { error: string }>({ type: 'gmail:message', messageId: u.messageId }).then((r) => !isError(r) && setMeta(r)).catch(() => undefined)
   }, [u.messageId])
@@ -908,10 +968,17 @@ function Unmatched({ u, apps, onDone }: { u: UnmatchedEmail; apps: AppliedEntry[
     <li className="rounded-lg border border-line p-2.5 text-[13px]">
       <div className="truncate font-medium">{meta?.subject ?? 'Loading…'}</div>
       <div className="truncate text-xs text-muted">{meta ? `${meta.from} · ${meta.date}` : ''} · {u.reason}</div>
-      <div className="mt-2 flex gap-1.5">
-        <Select value={appId} onChange={(e) => setAppId(e.target.value)} className="h-7 flex-1 text-xs">
+      {u.candidates.length > 1 && <ul className="my-2 space-y-1">
+        {options.map(a => <li key={a.appId}><button className="w-full rounded bg-sunken p-2 text-left hover:text-accent"
+          onClick={async () => {
+            const result = await send({ type: 'status:assign', messageId: u.messageId, appId: a.appId, status })
+            if (!isError(result)) onDone()
+          }}>Set {status} · {a.company} · {a.title} · {a.dateApplied || 'Undated'} · #{a.jobId || a.appId}</button></li>)}
+      </ul>}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <Select aria-label="Choose application" value={appId} onChange={(e) => setAppId(e.target.value)} className="h-7 flex-1 text-xs">
           <option value="">Application…</option>
-          {options.map((a) => <option key={a.appId} value={a.appId}>{a.company}: {a.title}</option>)}
+          {options.map((a) => <option key={a.appId} value={a.appId}>{a.company} · {a.title} · {a.dateApplied || "Undated"} · #{a.jobId || a.appId}</option>)}
         </Select>
         <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-7 w-28 text-xs">
           {['Received', 'Assessment', 'Interview', 'Offer', 'Rejected'].map((s) => <option key={s}>{s}</option>)}

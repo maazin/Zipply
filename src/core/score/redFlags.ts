@@ -2,8 +2,7 @@
  * Posting red flags adapted from career-ops (https://github.com/santifer/career-ops)
  * modes/oferta.md, Block G "Posting Legitimacy", MIT. Only the signals rules can
  * check are kept. Range width rule: top - bottom > 0.5 x bottom (career-ops'
- * "unusually wide" heuristic). Tiers: High confidence / Proceed with caution /
- * Suspicious. Flags never change the match score or verdict.
+ * "unusually wide" heuristic). Flags never change the match score or verdict.
  */
 import type { AppliedEntry, LegitimacyTier, Posting, Profile, RedFlagResult } from '@/shared/types'
 import { bigramSimilarity, daysBetween, findBadWord, normalizeCompany, wordCount } from '@/shared/text'
@@ -12,8 +11,7 @@ import { CONTRACT_TERMS } from './postingSignals'
 
 export function tierFor(count: number): LegitimacyTier {
   if (count === 0) return 'High confidence'
-  if (count <= 2) return 'Proceed with caution'
-  return 'Suspicious'
+  return 'Details to verify'
 }
 
 export function computeRedFlags(posting: Posting, profile: Profile, applied: AppliedEntry[], now = new Date()): RedFlagResult {
@@ -33,7 +31,7 @@ export function computeRedFlags(posting: Posting, profile: Profile, applied: App
         daysBetween(a.dateApplied, now) <= 90 &&
         (!posting.jobId || a.jobId !== posting.jobId),
     )
-    if (repost) flags.push(`Same title at ${posting.company} already in your sheet (${repost.dateApplied}), possibly reposted`)
+    if (repost) flags.push(`Same title at ${posting.company} already in your tracker (${repost.dateApplied}), possibly reposted`)
   }
 
   if (!posting.salary) flags.push('No salary range')

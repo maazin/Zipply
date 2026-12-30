@@ -207,8 +207,6 @@ chrome.tabs.onUpdated.addListener(async (tabId, info) => {
 
 // ---------- Messages ----------
 
-/** Listing scores, kept 10 minutes so flipping between jobs is instant. */
-const scoreCache = new Map<string, { at: number; result: object }>()
 
 type Reply = (r: unknown) => void
 
@@ -285,7 +283,7 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
       const host = new URL(sender.url ?? 'about:blank').hostname
       const ats: AtsName = /(^|\.)joinhandshake\.com$/.test(host) ? 'Handshake' : /(^|\.)linkedin\.com$/.test(host) ? 'LinkedIn' : /(^|\.)amazon\.jobs$/.test(host) ? 'Amazon' : 'Other'
       return logApplied(msg.jobs, ats, async (p) => {
-        if (tabJob?.match && tabJob.posting.jobId === p.jobId) return tabJob
+        if (tabJob?.resumeId && samePosting(tabJob.posting, p)) return tabJob
         if (!p.description) return {}
         const c = await runChecks(p, await getProfile())
         const best = c.thin ? null : c.best
@@ -325,22 +323,18 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
       return null
     case 'score:posting': {
       if (!(await getSettings()).listingScores) return { disabled: true }
-      // Keyed by your resumes too, so adding, removing or retagging one rescores.
-      // And by the description's length: a clipped description read earlier mustn't stick.
-      const key = `${msg.posting.url}|${msg.posting.description.length}|${(await listResumes()).map((m) => `${m.id}:${m.tag}`).join(',')}`
-      const hit = scoreCache.get(key)
-      if (hit && Date.now() - hit.at < 10 * 60_000) return hit.result
+      // The listing page already caches each description. A second cache
+      // here could reuse a decision after a profile or posting edit.
       const c = await runChecks(msg.posting, await getProfile())
       const result = {
         score: c.thin ? null : (c.best?.score ?? null),
         verdict: c.verdict.verdict,
-        reason: c.thin ? 'Not enough of the description to score' : c.verdict.reason,
+        reason: c.verdict.reason,
         thin: c.thin,
         applied: Boolean(c.applied.alreadyApplied),
         resumes: c.comparison.rows.map((r) => ({ label: r.label, score: r.score })),
         matched: c.thin ? [] : (c.best?.matched.slice(0, 5) ?? []),
       }
-      scoreCache.set(key, { at: Date.now(), result })
       return result
     }
     case 'fill:done': {
@@ -461,14 +455,6 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
     }
     case 'queue:flush':
       return flushQueue()
-    case 'queue:list':
-      return (await db.queue.orderBy('createdAt').toArray()).map((q) => ({
-        id: q.id,
-        op: q.op,
-        label: q.op === 'append' ? `${(q.payload as { company: string; title: string }).company}: ${(q.payload as { title: string }).title}` : 'Status update',
-        attempts: q.attempts,
-        lastError: q.lastError,
-      }))
     case 'health':
       return healthChecks()
     case 'diagnostics':

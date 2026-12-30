@@ -101,7 +101,7 @@ function CompareJob({ count }: { count: number }) {
   const [text, setText] = useState('')
   const [result, setResult] = useState<Awaited<ReturnType<typeof compareDescription>> | null>(null)
   const [busy, setBusy] = useState(false)
-  const short = text.trim().length < 80
+  const short = !text.trim()
   const best = result?.matches[0]
 
   async function run() {
@@ -122,7 +122,7 @@ function CompareJob({ count }: { count: number }) {
       <TextArea className="mt-2 min-h-28" placeholder="Paste the job description" value={text} onChange={(e) => { setText(e.target.value); setResult(null) }} />
       <div className="mt-2 flex items-center gap-3">
         <Button size="sm" variant="primary" disabled={short || busy} onClick={run}>{busy ? <Spinner /> : null} Compare {count > 1 ? 'resumes' : ''}</Button>
-        {short && text.trim() && <span className="text-xs text-muted">Paste the full description, not just the title.</span>}
+        {result?.thin && <span role="status" className="text-xs text-muted">Need more job details</span>}
       </div>
       {result && best && (
         <div className="mt-4 flex flex-col gap-3">

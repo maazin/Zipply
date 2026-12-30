@@ -88,7 +88,7 @@ async function apply(c: Collected, item: PlanItem, ctx: FillContext, history: Fi
       break
     case 'combobox': {
       const chosen = await setCombobox(el, item.value ?? '', { boolean: item.key ? KEY_DEF[item.key]?.boolean : false, stopped: () => history.stopped() || (!history.replace.has(item.zid) && edited(el)) })
-      if (!chosen) return { status: 'skipped', reason: `No option matches "${item.value}"` }
+      if (!chosen) return { status: 'skipped', reason: 'No option matches the saved answer' }
       return { status: item.status === 'filled' && item.source !== 'ai-map' ? 'filled' : 'low' }
     }
     default:
@@ -219,12 +219,20 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
     lastReports = refreshMissing(lastReports.map(r => updated.get(r.zid) ?? r), doc)
     return refreshMissing(reports, doc)
   }
-  lastReports = refreshMissing(reports, doc)
-  if (!toAsk.length) return lastReports
-  const answers = askAll(toAsk, reports, doc, history, opts.onDrafts)
-  if (opts.onDrafts) return lastReports
+  // Incremental scans return only newly processed fields to the caller.
+  // Keep the full review separately, including previous controls still present.
+  const retained = skip.size ? lastReports.filter(r => skip.has(r.zid) && tracked.get(r.zid)?.c.el.isConnected) : []
+  const remember = () => {
+    const current = refreshMissing(reports, doc)
+    lastReports = retained.length ? [...refreshMissing(retained, doc), ...current] : current
+    return current
+  }
+  const current = remember()
+  if (!toAsk.length) return current
+  const answers = askAll(toAsk, reports, history, remember, opts.onDrafts)
+  if (opts.onDrafts) return current
   await answers
-  return lastReports
+  return refreshMissing(reports, doc)
 }
 
 interface Ask {
@@ -253,7 +261,7 @@ async function askOne(c: Collected, kind: Ask['kind'], history = new FillHistory
     if (c.desc.kind === 'select') setSelect(el as HTMLSelectElement, pick.i)
     else if (c.desc.kind === 'radio' && c.members) setRadio(c.members, pick.i)
     else if (c.desc.kind === 'checkbox-group' && c.members) setCheckboxGroup(c.members, pick.i)
-    else if (!(await setCombobox(el, pick.text, { stopped: () => history.stopped() || edited(el) }))) return report(c, 'skipped', 'none', { reason: `Couldn't pick "${pick.text}"`, askAi: true })
+    else if (!(await setCombobox(el, pick.text, { stopped: () => history.stopped() || edited(el) }))) return report(c, 'skipped', 'none', { reason: "Couldn't select the suggested option", askAi: true })
     record()
     tracked.set(c.desc.zid, { c, source: 'ai-draft' })
     return report(c, 'draft', 'ai-draft', { reason: `Picked by ${ai.model}. Check it before you submit.` })
@@ -291,7 +299,7 @@ export async function askField(zid: string, doc: Document = document, stopped?: 
 }
 
 /** Answer each question in turn (quick picks first), replacing its "Writing a draft…" report. */
-async function askAll(items: Ask[], reports: FieldReport[], doc: Document, history: FillHistory, onEach?: (reports: FieldReport[]) => void) {
+async function askAll(items: Ask[], reports: FieldReport[], history: FillHistory, remember: () => void, onEach?: (reports: FieldReport[]) => void) {
   items.forEach(({ c }) => drafting.add(c.desc.zid))
   const ordered = [...items].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'choose' ? -1 : 1))
   for (const { c, kind, at } of ordered) {
@@ -301,7 +309,7 @@ async function askAll(items: Ask[], reports: FieldReport[], doc: Document, histo
       drafting.delete(c.desc.zid)
     }
     if (history.stopped()) continue
-    lastReports = refreshMissing(reports, doc)
+    remember()
     onEach?.([reports[at]])
   }
 }

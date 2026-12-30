@@ -61,6 +61,7 @@ test.beforeAll(async () => {
   )
   worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
   extId = new URL(worker.url()).host
+  await seedProfile()
   context.on('page', (p) => p.on('console', (m) => m.type() === 'error' && errors.push(`${p.url()}: ${m.text()}`)))
 })
 
@@ -68,7 +69,8 @@ test.afterAll(async () => {
   await context?.close()
 })
 
-test('Profile page renders and imports a profile', async () => {
+// Every worker starts with a profile, including a filtered run or a restart.
+async function seedProfile() {
   // Installation opens Profile itself. Reuse it instead of racing that navigation.
   const optionsUrl = `chrome-extension://${extId}/src/options/index.html`
   await expect.poll(() => context.pages().some(p => p.url() === optionsUrl)).toBe(true)
@@ -99,6 +101,15 @@ test('Profile page renders and imports a profile', async () => {
   await expect(page.getByText('Imported.')).toBeVisible()
   await page.reload()
   await expect(page.locator('#basics input').first()).toHaveValue('Ada')
+  await page.locator('#resumes input[type=file]').setInputFiles(join(FIX, 'resume.pdf'))
+  await expect(page.locator('#resumes').getByText('resume.pdf')).toBeVisible({ timeout: 15_000 })
+  await page.close()
+}
+
+test('Profile page reopens with the imported profile', async () => {
+  const page = await context.newPage()
+  await page.goto(`chrome-extension://${extId}/src/options/index.html`)
+  await expect(page.locator('#basics input').first()).toHaveValue('Ada')
   await page.close()
 })
 
@@ -106,7 +117,6 @@ test('Adds a PDF resume and grades it', async () => {
   const page = await context.newPage()
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(`chrome-extension://${extId}/src/options/index.html`)
-  await page.locator('#resumes input[type=file]').setInputFiles(join(FIX, 'resume.pdf'))
   await expect(page.locator('#resumes').getByText('resume.pdf')).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('#resumes').getByText(/ATS read: (Good|Fix)/)).toBeVisible()
   await expect(page.locator('#resumes').getByText(/detached/i)).toHaveCount(0)
@@ -168,14 +178,11 @@ test('Logs a submitted application and shows it waiting for the sheet', async ()
 
   // Submitting reaches the confirmation page: the job is logged. Google isn't
   // connected here, so it waits in the queue, and the Profile page says so.
-  await page.goto('https://boards.greenhouse.io/globex/jobs/4012345/confirmation')
   const opts = await context.newPage()
-  await expect
-    .poll(async () => {
-      await opts.goto(`chrome-extension://${extId}/src/options/index.html#connections`)
-      return opts.getByText('1 application is waiting to reach your sheet').count()
-    }, { timeout: 15_000 })
-    .toBe(1)
+  await opts.goto(`chrome-extension://${extId}/src/options/index.html#connections`)
+  await expect(opts.locator('#connections')).toBeVisible()
+  await page.goto('https://boards.greenhouse.io/globex/jobs/4012345/confirmation')
+  await expect(opts.getByText('1 change saved locally')).toBeVisible({ timeout: 15_000 })
   await expect(opts.locator('#connections')).toContainText('Globex: Data Analyst I')
   await opts.close()
   await page.close()
@@ -344,12 +351,8 @@ test('Logs a submit that redirects to a different thank-you address', async () =
   await expect(page.locator('input[name="applicant_given"]')).toHaveValue('Ada')
   await page.goto('https://www.hooli.com/thank-you')
   const opts = await context.newPage()
-  await expect
-    .poll(async () => {
-      await opts.goto(`chrome-extension://${extId}/src/options/index.html#connections`)
-      return (await opts.locator('#connections').innerText()).includes('Initech: Junior Data Engineer')
-    }, { timeout: 15_000 })
-    .toBe(true)
+  await opts.goto(`chrome-extension://${extId}/src/options/index.html#connections`)
+  await expect(opts.locator('#connections')).toContainText('Initech: Junior Data Engineer', { timeout: 15_000 })
   await opts.close()
   await page.close()
 })
@@ -364,12 +367,8 @@ test('Logs the next job you apply to in the same tab, even after Pause', async (
   const fill = async () => worker.evaluate(async (id) => chrome.tabs.sendMessage(id, { type: 'fill', resumeId: null }, { frameId: 0 }), await hooliTab())
   const logged = async (who: string) => {
     const opts = await context.newPage()
-    await expect
-      .poll(async () => {
-        await opts.goto(`chrome-extension://${extId}/src/options/index.html#connections`)
-        return (await opts.locator('#connections').innerText()).includes(who)
-      }, { timeout: 15_000 })
-      .toBe(true)
+    await opts.goto(`chrome-extension://${extId}/src/options/index.html#connections`)
+    await expect(opts.locator('#connections')).toContainText(who, { timeout: 15_000 })
     await opts.close()
   }
 
@@ -463,6 +462,13 @@ test('Shows a match score on a LinkedIn job and its card', async () => {
   await expect(page.locator('[data-zipply-pill="222"]')).toHaveCount(0)
   // Inside the h1, on the title's line.
   await expect(page.locator('.job-details-jobs-unified-top-card__job-title h1 > [data-zipply-pill="111"]')).toHaveCount(1)
+  // Clipped and subsequently expanded descriptions share a job ID.
+  const original = await page.locator('#job-details').innerHTML()
+  await page.locator('#job-details').evaluate(el => { el.textContent = 'We want someone to help our team.' })
+  await expect(detail).toHaveText('Need more job details')
+  await expect(page.locator('li[data-occludable-job-id="111"] [data-zipply-pill="111"]')).toHaveText('Need more job details')
+  await page.locator('#job-details').evaluate((el, html) => { el.innerHTML = html }, original)
+  await expect(detail).toHaveText(/^\d+ · /)
   // Open job 222 the way LinkedIn does: same page, same title element, new text.
   await page.evaluate(() => {
     history.pushState(null, '', '/jobs/search/?currentJobId=222')
@@ -917,7 +923,7 @@ test("Scores and logs jobs on LinkedIn's newer layout", async () => {
   const page = await context.newPage()
   await page.goto('https://www.linkedin.com/jobs/search-results/?currentJobId=4485612866&keywords=software%20engineer')
   // The score sits by the open job's title and on its card.
-  await expect(page.locator('.detail p.bz2 [data-zipply-pill="4485612866"]')).toHaveText(/^(\d+ · (Apply|Maybe|Skip)|Not enough detail)/, { timeout: 10_000 })
+  await expect(page.locator('.detail p.bz2 [data-zipply-pill="4485612866"]')).toHaveText(/^(\d+ · (Apply|Maybe|Skip)|Need more job details)/, { timeout: 10_000 })
   await expect(page.locator('[componentkey="job-card-component-ref-4485612866"][role="button"] p.ay1 [data-zipply-pill="4485612866"]')).toHaveCount(1)
   await expect(page.locator('[data-zipply-pill="4492202347"]')).toHaveCount(0)
   expect(await titles()).not.toContain('BodySpec: Junior Developer')
@@ -1062,6 +1068,107 @@ test('Refill preserves edits and Undo changes only untouched answers on this pag
     await panel.close()
     await page.close()
   }
+})
+
+test('Practice uses the local profile and clears on close without changing the tracker', async () => {
+  const opts = await context.newPage()
+  try {
+    await opts.goto(`chrome-extension://${extId}/src/options/index.html`)
+    const toggle = opts.getByText('Try a sample application')
+    await toggle.click()
+    const sample = opts.locator('details').filter({ has: toggle })
+    await sample.getByRole('button', { name: 'Fill sample' }).click()
+    await expect(sample.locator('input[name=email]')).toHaveValue('ada@example.com')
+    await expect(sample.locator('input[name=first_name]')).toHaveValue('Ada')
+    await expect(sample.locator('button[type=submit]')).toHaveCount(0)
+    await toggle.click()
+    await expect(sample.locator('input[name=email]')).toHaveValue('')
+  } finally { await opts.close() }
+})
+
+test('Review restores masked sensitive answers, reveals the live choice and groups routine fills', async () => {
+  const page = await context.newPage()
+  const panel = await context.newPage()
+  try {
+    await page.goto('https://boards.greenhouse.io/globex/jobs/877766')
+    await page.locator('#q5').evaluate(el => el.setAttribute('required', ''))
+    const id = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'https://boards.greenhouse.io/*' }))[0].id!)
+    await panel.goto(`chrome-extension://${extId}/src/sidepanel/index.html?tabId=${id}`)
+    await panel.getByRole('button', { name: 'Fill this page' }).click()
+    await expect(panel.getByRole('button', { name: 'Undo last fill' })).toBeEnabled()
+    const reveal = panel.getByRole('button', { name: /Reveal Will you now/i })
+    await expect(reveal).toBeVisible()
+    // Dynamic controls outside the application must never reset its review.
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input name="outside"><input name="outside2">'))
+    await page.waitForTimeout(1300)
+    await panel.reload()
+    await expect(reveal).toBeVisible()
+    const list = panel.locator('ul').filter({ has: reveal })
+    await expect(list.locator('li').first()).toContainText('Required and empty')
+    await expect(panel.getByText('No', { exact: true })).toHaveCount(0)
+    await reveal.click()
+    await expect(panel.getByText('No', { exact: true })).toBeVisible()
+    await panel.getByRole('button', { name: /Hide Will you now/i }).click()
+    await expect(panel.getByText('No', { exact: true })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: /Reveal First Name/i })).toHaveCount(0)
+    await panel.getByRole('button', { name: /Show .* other filled answers/ }).click()
+    await panel.getByRole('button', { name: /Reveal First Name/i }).click()
+    await expect(panel.getByText('Ada', { exact: true })).toBeVisible()
+  } finally { await panel.close(); await page.close() }
+})
+
+test('Thin posting keeps the chosen resume and local log across reload, dashboard edits and exports', async () => {
+  const page = await context.newPage()
+  const panel = await context.newPage()
+  const opts = await context.newPage()
+  try {
+    await opts.goto(`chrome-extension://${extId}/src/options/index.html#resumes`)
+    const section = opts.locator('#resumes')
+    await expect(section.getByText('resume.pdf', { exact: true })).toBeVisible()
+    if (!await section.getByText('resume-frontend.docx', { exact: true }).count()) {
+      await section.locator('input[type=file]').first().setInputFiles(join(FIX, 'resume-frontend.docx'))
+      await expect(section.getByText('resume-frontend.docx', { exact: true })).toBeVisible()
+    }
+    const description = 'We want someone to help our team.'
+    const body = readFileSync(join(FIX, 'greenhouse.html'), 'utf8').replace(/"description":"[^"]*"/, '"description":"' + description + '"').replaceAll('Globex', 'Testlight')
+    await page.route('**/jobs/877777', r => r.fulfill({ contentType: 'text/html', body }))
+    await page.goto('https://boards.greenhouse.io/testlight/jobs/877777')
+    const id = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'https://boards.greenhouse.io/testlight/*' }))[0].id!)
+    await panel.goto(`chrome-extension://${extId}/src/sidepanel/index.html?tabId=${id}`)
+    await expect(panel.getByText('Need more job details', { exact: true })).toBeVisible()
+    await expect(panel.locator('body')).not.toContainText(/Strong match|Suspicious/)
+    await expect(panel.getByTestId('resume-ranking')).toHaveCount(0)
+    const select = panel.getByLabel('Selected resume')
+    const [chosen] = await select.selectOption({ index: 1 })
+    await expect.poll(() => worker.evaluate(async id => (await chrome.storage.session.get('job:' + id))['job:' + id]?.resumeId, id)).toBe(chosen)
+    await panel.reload()
+    await expect(select).toHaveValue(chosen)
+    await panel.getByRole('button', { name: 'Log this job' }).click()
+    await expect(panel.getByText('Saved locally', { exact: true })).toBeVisible()
+    await panel.reload()
+    await expect(panel.getByText('Saved locally', { exact: true })).toBeVisible()
+    await expect(panel.locator('body')).not.toContainText(/Synced to Sheets|Logged to your sheet/)
+    await opts.goto(`chrome-extension://${extId}/src/options/index.html#applications`)
+    const search = opts.getByLabel('Search applications')
+    await search.fill('Testlight')
+    const row = opts.getByRole('button', { name: /Testlight/ })
+    await row.click()
+    await opts.getByText('Saved job description').click()
+    await expect(opts.getByText(description, { exact: true })).toBeVisible()
+    await opts.getByLabel('Application status').selectOption('Interview')
+    await opts.getByLabel('Private notes').fill('Bring examples')
+    await opts.getByLabel('Follow up on').fill('2025-01-01')
+    await opts.getByRole('button', { name: 'Save changes' }).click()
+    await expect(row).toContainText('Interview')
+    await opts.reload()
+    await search.fill('Bring examples')
+    await opts.getByLabel('Filter by status').selectOption('Interview')
+    await opts.getByLabel(/Follow-ups due/).check()
+    await expect(row).toContainText('2025-01-01')
+    const download = opts.waitForEvent('download')
+    await opts.getByRole('button', { name: 'Export CSV (1)' }).click()
+    expect(readFileSync(await (await download).path(), 'utf8')).toContain('Bring examples')
+  } finally { await opts.close(); await panel.close(); await page.close() }
 })
 
 test('No console errors on extension pages', () => {

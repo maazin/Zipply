@@ -256,15 +256,30 @@ export async function refreshApplied(): Promise<AppliedEntry[]> {
   const fromSheet = await readApplied()
   const queue = await db.queue.toArray()
   await dateHandEdits(fromSheet, new Set(queue.filter((q) => q.op === 'status').map((q) => (q.payload as StatusUpdate).appId)))
-  // Keep submissions still waiting in the retry queue.
-  const pending = queue.filter((q) => q.op === 'append').map((q) => entryFromRecord(q.payload as JobRecord))
-  const ids = new Set(fromSheet.map((r) => r.appId))
-  const rows = [...fromSheet, ...pending.filter((p) => !ids.has(p.appId))]
-  await db.transaction('rw', db.applied, async () => {
+  // Read the queue again inside the transaction. Edits can arrive while
+  // the network request or hand-edit reconciliation is in flight.
+  return db.transaction('rw', db.applied, db.queue, db.details, async () => {
+    const rows = new Map(fromSheet.map(r => [r.appId || r.key, r]))
+    const previous = await db.applied.toArray()
+    const saved = new Set(await db.details.toCollection().primaryKeys())
+    for (const entry of previous) {
+      if (!rows.has(entry.appId) && (saved.has(entry.appId) || entry.synced === false)) {
+        rows.set(entry.appId, { ...entry, synced: false, row: undefined })
+      }
+    }
+    for (const q of await db.queue.orderBy('createdAt').toArray()) {
+      const rec = q.payload as JobRecord
+      if (q.op === 'append' && !rows.has(rec.appId)) rows.set(rec.appId, entryFromRecord(rec))
+      if (q.op === 'status') {
+        const local = rows.get(rec.appId) ?? previous.find(e => e.appId === rec.appId)
+        if (local) rows.set(rec.appId, { ...local, status: rec.status, firstReply: rec.firstReply, lastStatusChange: rec.lastStatusChange })
+      }
+    }
+    const result = [...rows.values()]
     await db.applied.clear()
-    await db.applied.bulkPut(rows)
+    await db.applied.bulkPut(result)
+    return result
   })
-  return rows
 }
 
 /** Add one application. The only write that may create the sheet. */

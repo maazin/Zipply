@@ -16,6 +16,7 @@ export interface JobContext {
   ats: AtsName
   resumeId: string | null
   resumeTag: string
+  manualResume?: boolean
   match: MatchResult | null
   verdict: VerdictResult | null
   redFlags: RedFlagResult | null
@@ -50,6 +51,7 @@ export interface ScanResult {
   application: boolean
   targets: string[]
   canUndo: boolean
+  reports?: FieldReport[]
   ats: AtsName
   fields: number
   confirmation: boolean
@@ -114,7 +116,6 @@ export type PageToBg =
   | { type: 'status:assign'; messageId: string; appId: string; status: string }
   | { type: 'log:unlogged'; id: string }
   | { type: 'queue:flush' }
-  | { type: 'queue:list' }
   | { type: 'health' }
   | { type: 'diagnostics' }
   | { type: 'errors:clear' }
@@ -126,6 +127,7 @@ export type PageToContent =
   | { type: 'fill'; resumeId: string | null; url?: string; replace?: string[] }
   | { type: 'armed' }
   | { type: 'undo' }
+  | { type: 'review'; zid: string; label: string }
   | { type: 'focus'; zid: string }
   | { type: 'stop' }
   /** "Ask AI" on one question in the panel. */

@@ -24,8 +24,9 @@ test('screenshots', async () => {
   await context.route('https://boards.greenhouse.io/**', (r) => r.fulfill({ contentType: 'text/html', body: readFileSync(join(FIX, 'greenhouse.html'), 'utf8') }))
 
   // Profile and two tagged resumes.
-  const opts = await context.newPage()
-  await opts.goto(`chrome-extension://${extId}/src/options/index.html`)
+  const optionsUrl = `chrome-extension://${extId}/src/options/index.html`
+  await expect.poll(() => context.pages().some(p => p.url() === optionsUrl)).toBe(true)
+  const opts = context.pages().find(p => p.url() === optionsUrl)!
   const file = join(mkdtempSync(join(tmpdir(), 'zp-')), 'profile.json')
   writeFileSync(file, JSON.stringify({ format: 'zipply-profile', version: 1, exportedAt: new Date().toISOString(), profile: {
     basics: { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '(813) 555-0100', city: 'Tampa', state: 'FL', country: 'United States', headline: 'Data analyst' },
@@ -74,7 +75,7 @@ test('screenshots', async () => {
   await expect(page.locator('#first_name')).toHaveValue('Ada', { timeout: 15_000 })
   await panel.reload()
   await expect(panel.getByRole('button', { name: 'Fill this page' })).toBeVisible({ timeout: 15_000 })
-  await panel.getByRole('button', { name: 'Fill this page' }).click()
+  await expect(panel.getByRole('button', { name: 'Undo last fill' })).toBeEnabled()
   await expect(panel.getByText(/filled/).first()).toBeVisible({ timeout: 15_000 })
   await panel.waitForTimeout(800)
   await panel.screenshot({ path: join(OUT, 'panel-filled.png'), fullPage: true })

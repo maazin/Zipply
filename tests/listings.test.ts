@@ -168,7 +168,7 @@ describe('clipped and thin postings', () => {
 
   it('labels a posting too thin to score instead of showing a number', async () => {
     const { pillLabel } = await import('@/content/listings')
-    expect(pillLabel({ score: null, verdict: 'Maybe', reason: 'x', applied: false, thin: true })).toBe('Not enough detail')
+    expect(pillLabel({ score: null, verdict: 'Maybe', reason: 'x', applied: false, thin: true })).toBe('Need more job details')
   })
 })
 

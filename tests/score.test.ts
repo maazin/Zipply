@@ -148,19 +148,18 @@ describe('verdict thresholds', () => {
 })
 
 describe('match score (Resume-Matcher compute_ats_score)', () => {
-  it('weights keywords, skills, title, sections and dates 0.40 / 0.20 / 0.15 / 0.15 / 0.10', () => {
+  it('weights required skills and title independently from readability', () => {
     const r = computeMatch({ resumeId: 'r', resumeText: RESUME, posting: JD, profile: profile(), jobTitle: 'Data Analyst' })
-    const expected = Math.round(r.keywordMatch * 0.4 + r.skillsCoverage * 0.2 + r.titleMatch! * 0.15 + r.sectionCompleteness * 0.15 + r.dateConsistency! * 0.1)
+    const expected = Math.round(r.keywordMatch * 0.8 + r.titleMatch! * 0.2)
     expect(Math.abs(r.score - expected)).toBeLessThanOrEqual(1)
     // Four sections and an email or phone.
     expect(r.sectionCompleteness).toBe(100)
     expect(r.matched).toEqual(expect.arrayContaining(['SQL', 'Python', 'Tableau', 'Excel']))
   })
   it('leaves out what it can\'t measure and shares its weight', () => {
-    // No job title (a pasted description): the other four carry the score.
     const r = computeMatch({ resumeId: 'r', resumeText: RESUME, posting: JD, profile: profile() })
     expect(r.titleMatch).toBeNull()
-    const expected = Math.round((r.keywordMatch * 0.4 + r.skillsCoverage * 0.2 + r.sectionCompleteness * 0.15 + r.dateConsistency! * 0.1) / 0.85)
+    const expected = r.keywordMatch
     expect(Math.abs(r.score - expected)).toBeLessThanOrEqual(1)
   })
   it('matches the job title in the headline, the summary, or by its words, ignoring seniority', async () => {
@@ -237,7 +236,7 @@ describe('verdict (career-ops rubric)', () => {
   it('says Skip on a hard blocker regardless of score', () => {
     const p = profile()
     p.answers.needsSponsorship = 'Yes'
-    const v = computeVerdict({ posting: posting({ description: JD + '\nWe do not sponsor visas.' }), profile: p, matchScore: 95 })
+    const v = computeVerdict({ posting: posting({ location: 'United States', description: JD + '\nWe do not sponsor visas.' }), profile: p, matchScore: 95 })
     expect(v.verdict).toBe('Skip')
     expect(v.reason).toMatch(/sponsor/i)
   })
@@ -290,12 +289,12 @@ describe('red flags (career-ops Block G)', () => {
     expect(r.flags.join('|')).toMatch(/Wide salary range/)
     expect(r.flags.join('|')).toMatch(/Vague posting/)
     expect(r.flags.join('|')).toMatch(/Contract wording/)
-    expect(r.tier).toBe('Suspicious')
+    expect(r.tier).toBe('Details to verify')
   })
-  it('has three tiers', () => {
+  it('does not infer fraud from the number of details to verify', () => {
     expect(tierFor(0)).toBe('High confidence')
-    expect(tierFor(2)).toBe('Proceed with caution')
-    expect(tierFor(3)).toBe('Suspicious')
+    expect(tierFor(2)).toBe('Details to verify')
+    expect(tierFor(3)).toBe('Details to verify')
   })
 })
 

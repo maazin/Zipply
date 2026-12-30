@@ -65,6 +65,10 @@ export function entryFromRecord(r: JobRecord, row?: number): AppliedEntry {
   return {
     key: entryKey(r.company, r.jobId, r.url, r.appId),
     appId: r.appId,
+    resumeUsed: r.resumeUsed,
+    matchScore: r.matchScore,
+    verdict: r.verdict,
+    synced: Boolean(row),
     company: r.company,
     companyNorm: normalizeCompany(r.company),
     title: r.title,
@@ -101,11 +105,14 @@ export function readStatus(s: string): AppStatus {
 export function parseRows(values: string[][], firstRow = 2): AppliedEntry[] {
   const out: AppliedEntry[] = []
   values.forEach((v, i) => {
-    const [appId, dateApplied, company, title, , jobId, ats, url, , , , , status, firstReply, lastStatusChange, notes] = v.map((x) => String(x ?? ''))
+    // Sheets omits trailing empty cells, including reply and update dates.
+    const [appId, dateApplied, company, title, , jobId, ats, url, resumeUsed, score, verdict, , status, firstReply, lastStatusChange, notes] = COLUMNS.map((_, i) => String(v[i] ?? ''))
     if (!appId && !company) return
     out.push({
       key: entryKey(company, jobId, url, appId),
       appId,
+      resumeUsed, verdict, synced: true,
+      matchScore: score?.trim() && Number.isFinite(Number(score)) ? Number(score) : '',
       company,
       companyNorm: normalizeCompany(company),
       title,

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Settings } from '@/shared/types'
+import { liveQuery } from 'dexie'
+import { db } from '@/lib/db'
+import type { JobRecord, Settings } from '@/shared/types'
 import { send } from '@/shared/messages'
 import { getGeminiKey, getSettings, setGeminiKey, updateSettings } from '@/lib/repo'
 import { usageToday } from '@/lib/usage'
@@ -31,11 +33,17 @@ export function Connections() {
     setKey(await getGeminiKey().catch(() => ''))
     setUsage(await usageToday())
     setNano(await nanoStatus())
-    setQueue(await send<typeof queue>({ type: 'queue:list' }).catch(() => []))
     setHiddenOn((await local.get<string[]>('sideTabHidden')) ?? [])
   }, [])
   useEffect(() => {
     refresh()
+    // Logging and retries also happen while this page is already open.
+    const sub = liveQuery(async () => (await db.queue.orderBy('createdAt').toArray()).map(q => {
+      const job = q.payload as JobRecord
+      const label = q.op === 'append' ? job.company + ': ' + job.title : 'Status update'
+      return { id: q.id!, label, attempts: q.attempts, lastError: q.lastError }
+    })).subscribe(setQueue)
+    return () => sub.unsubscribe()
   }, [refresh])
 
   const patch = async (p: Partial<Settings>) => setS(await updateSettings(p))
@@ -96,7 +104,7 @@ export function Connections() {
           <div className="rounded-lg border border-warn/40 p-3 text-sm">
             <div className="flex items-center justify-between gap-3">
               <span className="font-medium text-warn">
-                {queue.length} {queue.length === 1 ? 'application is' : 'applications are'} waiting to reach your sheet
+                {queue.length} {queue.length === 1 ? 'change' : 'changes'} {s.googleEmail ? 'waiting to sync' : 'saved locally'}
               </span>
               <Button size="sm" disabled={!!busy} onClick={() => run('flush', () => send({ type: 'queue:flush' }))}>
                 {busy === 'flush' && <Spinner />} Retry now

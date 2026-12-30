@@ -5,8 +5,14 @@ import { logError } from '@/lib/errlog'
 import { appendRecord, MissingRowError, NoSheetError, SheetMissingError, sheetAppIds, writeStatus, type StatusUpdate } from './sheets'
 import { NotConnectedError } from './google'
 
-export async function enqueue(op: QueueItem['op'], payload: unknown, error: string): Promise<void> {
-  await db.queue.add({ op, payload, attempts: 1, lastError: error, createdAt: Date.now() })
+export function failureState(e: unknown): QueueItem['state'] {
+  if (e instanceof NotConnectedError || /bad client id|oauth client id|invalid_client/i.test(String(e))) return 'local'
+  if (e instanceof TypeError || !navigator.onLine) return 'pending'
+  return 'failed'
+}
+
+export async function enqueue(op: QueueItem['op'], payload: unknown, error: string, state: QueueItem['state'] = 'pending'): Promise<void> {
+  await db.queue.add({ op, payload, state, attempts: 1, lastError: error, createdAt: Date.now() })
 }
 
 export async function queueSize(): Promise<number> {
@@ -35,14 +41,10 @@ export async function flushQueue(): Promise<{ done: number; left: number }> {
             if (e instanceof NoSheetError) return new Set<string>()
             throw e
           })
-          if (inSheet.has(rec.appId)) {
-            await db.queue.delete(item.id!)
-            done++
-            continue
-          }
-          const row = await appendRecord(rec)
+          const row = inSheet.has(rec.appId) ? undefined : await appendRecord(rec)
+          inSheet.add(rec.appId)
           const entry = await db.applied.where('appId').equals(rec.appId).first()
-          if (entry && row) await db.applied.update(entry.key, { row })
+          if (entry) await db.applied.update(entry.key, { row: row ?? entry.row, synced: true })
         } else await writeStatus(item.payload as StatusUpdate)
         await db.queue.delete(item.id!)
         done++
@@ -50,11 +52,13 @@ export async function flushQueue(): Promise<{ done: number; left: number }> {
         // A status update for a row you deleted from the sheet can never land.
         const appending = items.some((q) => q.op === 'append' && (q.payload as JobRecord).appId === (item.payload as StatusUpdate).appId)
         if (e instanceof MissingRowError && !appending) {
+          await db.applied.where('appId').equals((item.payload as StatusUpdate).appId).modify({ synced: false, row: undefined })
           await db.queue.delete(item.id!)
           continue
         }
         void logError(`queue ${item.op}`, e)
         await db.queue.update(item.id!, {
+          state: failureState(e),
           attempts: item.attempts + 1,
           lastError: e instanceof Error ? e.message : String(e),
         })

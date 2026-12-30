@@ -100,12 +100,14 @@ export async function lock(): Promise<void> {
 /** Re-encrypt everything under a new key. */
 async function rekey(oldKey: CryptoKey, newKey: CryptoKey) {
   const re = async <T extends Sealed>(row: T): Promise<T> => ({ ...row, ...(await seal(newKey, await open(oldKey, row))) })
-  const [vault, resumes] = await Promise.all([db.vault.toArray(), db.resumes.toArray()])
+  const [vault, resumes, details] = await Promise.all([db.vault.toArray(), db.resumes.toArray(), db.details.toArray()])
   const v2 = await Promise.all(vault.map(re))
   const r2 = await Promise.all(resumes.map(re))
-  await db.transaction('rw', db.vault, db.resumes, async () => {
+  const d2 = await Promise.all(details.map(re))
+  await db.transaction('rw', db.vault, db.resumes, db.details, async () => {
     await db.vault.bulkPut(v2)
     await db.resumes.bulkPut(r2)
+    await db.details.bulkPut(d2)
   })
 }
 

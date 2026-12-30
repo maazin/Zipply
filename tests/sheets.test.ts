@@ -13,7 +13,7 @@ describe('sheet layout', () => {
   })
   it('round-trips a record and neutralizes formulas', () => {
     const rec = recordFrom(
-      { posting: posting({ title: '=HYPERLINK("x")', workMode: 'hybrid' }), ats: 'Workday', resumeTag: 'Data', match: null, verdict: null, redFlags: { flags: ['No salary range'], tier: 'Proceed with caution' } },
+      { posting: posting({ title: '=HYPERLINK("x")', workMode: 'hybrid' }), ats: 'Workday', resumeTag: 'Data', match: null, verdict: null, redFlags: { flags: ['No salary range'], tier: 'Details to verify' } },
       new Date('2026-10-04T10:00:00'),
     )
     const row = toRow(rec)

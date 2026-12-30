@@ -201,7 +201,7 @@ describe('Gmail sync', () => {
     const title = 'Softwareentwickler (m/w/d) für KI & Automatisierung - in Essen'
     await db.applied.bulkPut([
       real('KB Marketing GmbH', title, { key: 'kb1', appId: 'kb1', jobId: '2791783', dateApplied: '2026-10-22' }),
-      real('KB Marketing GmbH', title, { key: 'kb2', appId: 'kb2', jobId: '2791785', dateApplied: '2026-10-22' }),
+      real('KB Marketing GmbH', title, { key: 'kb2', appId: 'kb2', jobId: '2791783', dateApplied: '2026-10-22' }),
     ])
     mail.kb = { from: 'job.kcm8v.fpsouc.kbmarketinggmbh1@recruitee-mail.com', subject: 'Eingangsbestätigung deiner Bewerbung bei der KB Marketing GmbH', body: 'Vielen Dank für deine Bewerbung! Um deine Bewerbung vollständig abzuschließen, tue bitte folgendes.', date: '2026-10-22' }
     await syncGmail()
@@ -393,7 +393,7 @@ describe('sync places emails itself; only real puzzles are yours', () => {
   })
   const review = async () => (await db.unmatched.toArray()).map((u) => u.reason)
 
-  it('a rejection from a company with two applications, naming neither role, closes the latest', async () => {
+  it('a rejection from a company with two applications, naming neither role, waits for review', async () => {
     await updateSettings({ gmailEnabled: true })
     await db.applied.bulkPut([
       row({ appId: 'old', key: 'old', title: 'Data Analyst', dateApplied: '2026-10-05' }),
@@ -401,8 +401,22 @@ describe('sync places emails itself; only real puzzles are yours', () => {
     ])
     mail.r = { from: 'Acme Careers <jobs@acme.com>', subject: 'Your application to Acme', body: 'Unfortunately, we have decided to move forward with other candidates.', date: '2026-10-20' }
     await syncGmail()
-    expect((await db.applied.get('new'))!.status).toBe('Rejected')
+    expect((await db.applied.get('new'))!.status).toBe('Received')
     expect((await db.applied.get('old'))!.status).toBe('Received')
+    expect(await review()).toEqual(['Matches more than one application'])
+    expect(await db.unmatched.get('r')).toMatchObject({ suggestedStatus: 'Rejected', candidates: expect.arrayContaining(['old', 'new']) })
+  })
+
+  it('keeps identical titles with different job IDs separate until assigned', async () => {
+    await updateSettings({ gmailEnabled: true })
+    await db.applied.bulkPut(['10001', '10002'].map(id => row({ appId: id, key: id, title: 'Data Analyst', jobId: id })))
+    mail.r = { from: 'Acme <hr@acme.com>', subject: 'Your Data Analyst application', body: 'Unfortunately, we have decided to move forward with other candidates.', date: '2026-10-20' }
+    await syncGmail()
+    expect((await db.applied.toArray()).map(a => a.status)).toEqual(['Received', 'Received'])
+    expect((await db.unmatched.get('r'))?.candidates).toEqual(['10001', '10002'])
+    const { assignEmail } = await import('@/background/gmail')
+    await assignEmail('r', '10002', 'Rejected')
+    expect((await db.applied.toArray()).map(a => a.status)).toEqual(['Received', 'Rejected'])
     expect(await review()).toEqual([])
   })
 

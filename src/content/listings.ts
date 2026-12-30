@@ -340,7 +340,7 @@ export function listingPosting(site: ListingSite, doc: Document, url: URL): Post
     (titleEl ? Array.from(titleEl.childNodes).filter((n) => !(n instanceof Element && n.hasAttribute('data-zipply-pill'))).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim() : '') ||
     extra.title ||
     ''
-  if (!id || !title || description.length < 80) return null
+  if (!id || !title || !description.trim()) return null
   return mergePosting(site.jobUrl(id, url), {
     title,
     company: extra.company ?? text(doc, site.company),
@@ -384,7 +384,7 @@ const short = (t: string) => (t.length > 16 ? `${t.slice(0, 15)}…` : t)
 /** "78 · Apply", the best resume's name when you have more than one, and the top two keywords you match. */
 export function pillLabel(s: ListingScore): string {
   if (s.applied) return 'Applied'
-  if (s.thin) return 'Not enough detail'
+  if (s.thin) return s.verdict === 'Skip' ? 'Skip · Need more job details' : 'Need more job details'
   const base = s.score == null ? s.verdict : `${s.score} · ${s.verdict}`
   const best = s.resumes?.[0]
   const withResume = best && s.resumes!.length > 1 ? `${base} · ${esc(short(best.label))}` : base

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Profile } from '@/shared/types'
 import { getProfile, saveProfile } from '@/lib/repo'
 import { isLocked, unlock } from '@/lib/keys'
@@ -14,7 +14,10 @@ import { Filters } from './sections/Filters'
 import { Writing } from './sections/Writing'
 import { Connections } from './sections/Connections'
 import { Privacy } from './sections/Privacy'
+import { QuickStart } from './sections/QuickStart'
 import { Status } from './sections/Status'
+
+const Applications = lazy(() => import('./sections/Applications').then(m => ({ default: m.Applications })))
 
 export type Update = (fn: (p: Profile) => Profile) => void
 
@@ -46,6 +49,16 @@ export function App() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [locked, setLocked] = useState(false)
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [route, setRoute] = useState(location.hash)
+  useEffect(() => {
+    const change = () => setRoute(location.hash)
+    window.addEventListener('hashchange', change)
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
+  useEffect(() => {
+    if (route === '#applications') window.scrollTo(0, 0)
+    else if (profile && route) document.getElementById(route.slice(1))?.scrollIntoView()
+  }, [route, Boolean(profile)])
   const [active, setActive] = useState('basics')
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const latest = useRef<Profile | null>(null)
@@ -98,7 +111,7 @@ export function App() {
       if (el) obs.observe(el)
     })
     return () => obs.disconnect()
-  }, [profile])
+  }, [profile, route])
 
   if (locked) return <UnlockScreen onUnlocked={load} />
   if (!profile)
@@ -107,6 +120,8 @@ export function App() {
         <Spinner />
       </div>
     )
+
+  if (route === '#applications') return <Suspense fallback={<Spinner />}><Applications /></Suspense>
 
   return (
     <div className="mx-auto flex max-w-6xl gap-10 px-4 py-8 sm:px-8">
@@ -127,11 +142,12 @@ export function App() {
 
       <main className="flex min-w-0 flex-1 flex-col gap-10">
         <header>
+          <a href="#applications" className="float-right rounded-lg bg-sunken px-3 py-2 text-sm font-medium text-accent">Applications →</a>
           <h1 className="text-2xl font-semibold tracking-tight">Your profile</h1>
-          <p className="mt-1 text-sm text-muted">Entered once, used on every application. Everything stays in this browser, encrypted.</p>
+          <p className="mt-1 text-sm text-muted">Your profile is encrypted in this browser. Google and AI connections are optional.</p>
         </header>
 
-        <Status />
+        <QuickStart profile={profile} />
         <ResumeDrop profile={profile} update={update} />
         <Basics profile={profile} update={update} />
         <Experience profile={profile} update={update} />
@@ -141,6 +157,7 @@ export function App() {
         <StandardAnswers profile={profile} update={update} />
         <Filters profile={profile} update={update} />
         <Writing profile={profile} update={update} />
+        <Status />
         <Connections />
         <Privacy onChanged={load} />
         <footer className="pb-16 text-xs text-muted md:hidden" aria-live="polite">

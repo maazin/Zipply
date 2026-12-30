@@ -62,6 +62,7 @@ export function continuesJob(prev: JobSoFar, next: Posting | null, now = Date.no
   if (!page.form) {
     if (!next) return false
     if (samePosting(a, next)) return true
+    if (hostOf(a.url) === hostOf(next.url) && a.jobId && next.jobId && a.jobId !== next.jobId) return false
     const sameCompany = normalizeCompany(a.company) === normalizeCompany(next.company)
     return Boolean(sameCompany && ((a.jobId && a.jobId === next.jobId) || titlesMatch(a.title, next.title)))
   }

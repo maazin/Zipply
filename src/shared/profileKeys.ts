@@ -134,13 +134,20 @@ export function isSensitive(key: string): boolean {
 
 function yearsFromWork(p: Profile): number | null {
   if (p.answers.yearsExperience != null) return p.answers.yearsExperience
-  let months = 0
+  // Count the union of completed month ranges. A missing end date on
+  // a past role isn't evidence that it continued through the present.
   const now = new Date()
-  for (const w of p.work) {
-    if (!w.start) continue
-    const [sy, sm] = w.start.split('-').map(Number)
-    const end = w.current || !w.end ? [now.getFullYear(), now.getMonth() + 1] : w.end.split('-').map(Number)
-    months += Math.max(0, (end[0] - sy) * 12 + ((end[1] || 1) - (sm || 1)))
+  const today = now.getFullYear() * 12 + now.getMonth()
+  function month(value: string) {
+    const m = /^(\d{4})(?:-(0?[1-9]|1[0-2]))?$/.exec(value)
+    return m ? Number(m[1]) * 12 + Number(m[2] ?? 1) - 1 : NaN
+  }
+  const ranges = p.work.map(w => [month(w.start), w.current ? today : Math.min(today, month(w.end))])
+    .filter(([start, end]) => end > start).sort(([a], [b]) => a - b)
+  let months = 0, covered = 0
+  for (const [start, end] of ranges) {
+    months += Math.max(0, end - Math.max(covered, start))
+    covered = Math.max(covered, end)
   }
   return months ? Math.round((months / 12) * 10) / 10 : null
 }
@@ -153,7 +160,7 @@ export function totalYears(p: Profile): number | null {
 export function valueFor(p: Profile, key: ProfileKey): string {
   const b = p.basics
   const a = p.answers
-  const work = p.work[0]
+  const work = p.work.find(w => w.current)
   const edu = p.education[0]
   switch (key) {
     case 'firstName':

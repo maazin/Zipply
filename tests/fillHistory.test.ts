@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { fallback } from '@/content/adapters'
-import { fillPage } from '@/content/fill'
+import { fillPage, lastReports } from '@/content/fill'
 import { canUndo, undoFill } from '@/content/dom/history'
 import { profile } from './helpers'
 
@@ -9,6 +9,18 @@ const input = (name: string) => document.querySelector<HTMLInputElement>('#' + n
 beforeEach(() => {
   undoFill()
   document.body.innerHTML = '<label>First name<input id="first"></label><label>Phone<input type="tel" id="phone"></label>'
+})
+
+it('preserves live review rows through empty and partial automatic scans', async () => {
+  const first = await fillPage(fallback, ctx)
+  const done = new Set(first.map(r => r.zid))
+  expect(await fillPage(fallback, ctx, document, done)).toEqual([])
+  expect(lastReports).toEqual(first)
+  input('phone').remove()
+  document.body.insertAdjacentHTML('beforeend', '<label>Last Name<input id="last"></label>')
+  const added = await fillPage(fallback, ctx, document, done)
+  expect(added.map(r => r.key)).toEqual(['lastName'])
+  expect(lastReports.map(r => r.key)).toEqual(['firstName', 'lastName'])
 })
 
 it('keeps prefilled values, restores explicitly replaced ones, and preserves later edits', async () => {

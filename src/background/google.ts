@@ -15,6 +15,7 @@ export class NotConnectedError extends Error {
 }
 
 export async function getToken(interactive: boolean, scopes: string[]): Promise<string> {
+  if (chrome.runtime.getManifest().oauth2?.client_id?.startsWith('SET_VITE_')) throw new NotConnectedError()
   try {
     const res = await chrome.identity.getAuthToken({ interactive, scopes })
     const token = typeof res === 'string' ? res : res?.token

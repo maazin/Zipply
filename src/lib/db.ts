@@ -36,7 +36,10 @@ export interface UnloggedRow {
   job: JobContext
 }
 
+export interface DetailRow extends Sealed { appId: string }
+
 export class ZipplyDB extends Dexie {
+  details!: EntityTable<DetailRow, 'appId'>
   vault!: EntityTable<VaultRow, 'name'>
   resumes!: EntityTable<ResumeRow, 'id'>
   applied!: EntityTable<AppliedEntry, 'key'>
@@ -63,6 +66,7 @@ export class ZipplyDB extends Dexie {
     this.version(2).stores({ unlogged: 'id, at' })
     // The answer bank is gone; this drops its table and everything in it.
     this.version(3).stores({ answers: null })
+    this.version(4).stores({ details: 'appId' })
   }
 }
 

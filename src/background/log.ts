@@ -6,13 +6,17 @@ import { uid } from '@/shared/defaults'
 import { todayISO } from '@/shared/text'
 import { appliedKey, buildAppliedSet, canonicalUrl } from '@/core/score/applied'
 import { entryFromRecord, FROM_EMAIL } from '@/core/sheets/layout'
+import { needsDetails } from '@/core/score/keywords'
+import { getKey, LockedError } from '@/lib/keys'
+import { seal } from '@/lib/crypto'
 import { db } from '@/lib/db'
 import { appendRecord } from './sheets'
-import { enqueue } from './queue'
+import { enqueue, failureState } from './queue'
 import { NotConnectedError } from './google'
 
 export function recordFrom(job: Pick<JobContext, 'posting' | 'ats' | 'resumeTag' | 'match' | 'verdict' | 'redFlags'>, now = new Date()): JobRecord {
   const p = job.posting
+  const thin = needsDetails(p.description)
   return {
     appId: uid(6),
     dateApplied: todayISO(now),
@@ -23,8 +27,8 @@ export function recordFrom(job: Pick<JobContext, 'posting' | 'ats' | 'resumeTag'
     ats: job.ats,
     url: canonicalUrl(p.url),
     resumeUsed: job.resumeTag,
-    matchScore: job.match?.score ?? '',
-    verdict: job.verdict?.verdict ?? '',
+    matchScore: thin ? '' : job.match?.score ?? '',
+    verdict: thin && !job.verdict?.blockers.length ? '' : job.verdict?.verdict ?? '',
     redFlags: job.redFlags?.flags.join('; ') ?? '',
     status: 'Applied',
     firstReply: '',
@@ -78,21 +82,28 @@ export async function logJob(job: JobContext, dateApplied?: string): Promise<Log
   // Logged later (from "Since last time"): the application date is when you filled it.
   const rec = recordFrom(job, job.filledAt && Date.now() - job.filledAt < 30 * 86_400_000 ? new Date(job.filledAt) : new Date())
   if (dateApplied) Object.assign(rec, { dateApplied, lastStatusChange: dateApplied })
-  return saveRecord(rec)
+  return saveRecord(rec, job.posting.description)
 }
 
 /** Into the local cache, then the sheet (or the retry queue). */
-async function saveRecord(rec: JobRecord): Promise<LogResult> {
+async function saveRecord(rec: JobRecord, description = ''): Promise<LogResult> {
   const entry = entryFromRecord(rec)
   // Record locally first, so the already-applied check works even offline.
-  await db.applied.put(entry)
+  const detail = description ? await getKey().then(key => seal(key, { description, notes: '', followUp: '' })).catch(e => {
+    if (e instanceof LockedError) return null
+    throw e
+  }) : null
+  await db.transaction('rw', db.applied, db.details, async () => {
+    await db.applied.put(entry)
+    if (detail) await db.details.put({ appId: rec.appId, ...detail })
+  })
 
   try {
     const row = await appendRecord(rec)
-    if (row) await db.applied.update(entry.key, { row })
+    await db.applied.update(entry.key, { row, synced: true })
     return { ok: true, appId: rec.appId }
   } catch (e) {
-    await enqueue('append', rec, e instanceof Error ? e.message : String(e))
+    await enqueue('append', rec, e instanceof Error ? e.message : String(e), failureState(e))
     return { ok: true, queued: true, appId: rec.appId, error: e instanceof NotConnectedError ? 'Saved; it will reach your sheet once Google is connected.' : undefined }
   }
 }

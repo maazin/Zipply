@@ -49,8 +49,8 @@ export function StandardAnswers({ profile, update }: { profile: Profile; update:
         <Field label="Minimum annual base (for the Pay check)"><Input type="number" min={0} step={1000} value={a.minSalary ?? ''} onChange={(e) => set('minSalary', e.target.value ? Number(e.target.value) : null)} /></Field>
         <Field label="Years of experience" hint="Leave empty to count from your experience"><Input type="number" min={0} step={0.5} value={a.yearsExperience ?? ''} onChange={(e) => set('yearsExperience', e.target.value ? Number(e.target.value) : null)} /></Field>
         <Field label="How did you hear about us?"><Input value={a.howDidYouHear} placeholder="Company website" onChange={(e) => set('howDidYouHear', e.target.value)} /></Field>
-        <Field label="Locations you'd work in" hint="Comma separated, e.g. Tampa, FL; Remote">
-          <Input value={a.locations.join('; ')} onChange={(e) => set('locations', e.target.value.split(/;|\n/).map((s) => s.trim()).filter(Boolean))} />
+        <Field label="Locations you'd work in" hint="Separate locations with a semicolon, e.g. Tampa, FL; Remote">
+          <Input defaultValue={a.locations.join('; ')} onChange={(e) => set('locations', e.target.value.split(/;|\n/).map((s) => s.trim()).filter(Boolean))} />
         </Field>
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1.5 text-[13px] font-medium">Job types you want</legend>
@@ -69,6 +69,16 @@ export function StandardAnswers({ profile, update }: { profile: Profile; update:
           </div>
         </fieldset>
       </div>
+
+      <fieldset className="mt-5 text-sm">
+        <legend className="font-medium">Skip jobs that conflict with these preferences</legend>
+        <p className="mb-2 text-xs text-muted">Unchecked preferences show a warning. Unknown details never trigger an automatic skip.</p>
+        <div className="flex flex-wrap gap-4">
+          {(['type', 'location', 'mode', 'pay'] as const).map(k =>
+            <label key={k}><input type="checkbox" checked={a.strictPreferences?.includes(k) ?? false}
+              onChange={() => set('strictPreferences', toggle(a.strictPreferences ?? [], k))} /> {{ type: 'Job type', location: 'Location', mode: 'Work setup', pay: 'Minimum pay' }[k]}</label>)}
+        </div>
+      </fieldset>
 
       <h3 className="mt-8 text-sm font-semibold">Voluntary self-identification (EEO)</h3>
       <p className="mt-1 text-xs text-muted">Defaults to “{DECLINE}”. Change any of these if you want them filled.</p>

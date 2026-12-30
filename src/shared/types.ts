@@ -71,6 +71,7 @@ export interface StandardAnswers {
   hispanic: string
   veteran: string
   disability: string
+  strictPreferences?: ('type' | 'location' | 'mode' | 'pay')[]
   employmentTypes: EmploymentType[]
   workModes: WorkMode[]
   /** Cities or regions you'd work in, e.g. "Tampa, FL". */
@@ -269,6 +270,10 @@ export interface AppliedEntry {
   ats?: string
   /** Added by Gmail sync from an email, not logged by Zipply when you applied. */
   fromEmail?: boolean
+  resumeUsed?: string
+  matchScore?: number | ''
+  verdict?: string
+  synced?: boolean
   /** 1-based sheet row, when known. */
   row?: number
 }
@@ -288,6 +293,7 @@ export interface MatchResult {
   titleMatch?: number | null
   /** Dates written one way; null under two dates. */
   dateConsistency?: number | null
+  requiredMissing?: string[]
   matched: string[]
   /** Missing here but present in profile or another resume. */
   canAdd: string[]
@@ -299,11 +305,11 @@ export interface MatchResult {
 export interface VerdictResult {
   verdict: Verdict
   reason: string
-  dimensions: { name: 'Role fit' | 'Level' | 'Logistics' | 'Pay'; result: DimensionResult; note: string }[]
+  dimensions: { name: 'Role fit' | 'Level' | 'Logistics' | 'Eligibility' | 'Job type' | 'Pay'; result: DimensionResult; note: string }[]
   blockers: string[]
 }
 
-export type LegitimacyTier = 'High confidence' | 'Proceed with caution' | 'Suspicious'
+export type LegitimacyTier = 'High confidence' | 'Details to verify'
 
 export interface RedFlagResult {
   flags: string[]
@@ -377,6 +383,7 @@ export interface StatusEvent {
 export interface UnmatchedEmail {
   messageId: string
   reason: string
+  suggestedStatus?: AppStatus
   candidates: string[]
   at: number
 }
@@ -385,6 +392,7 @@ export interface QueueItem {
   id?: number
   op: 'append' | 'status'
   payload: unknown
+  state?: 'local' | 'pending' | 'failed'
   attempts: number
   lastError: string
   createdAt: number

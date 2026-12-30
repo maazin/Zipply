@@ -8,9 +8,9 @@ import type { FillContext, PageToContent, ScanResult } from '@/shared/messages'
 import { isError, send } from '@/shared/messages'
 import { canonicalUrl } from '@/core/score/applied'
 import { pickAdapter, type Adapter } from './adapters'
-import { collectFields, findByZid } from './dom/collect'
+import { collectFields, findByZid, readValue } from './dom/collect'
 import { flash } from './dom/setValue'
-import { askField, clearReports, fillPage, lastReports, refreshMissing, watchChanges } from './fill'
+import { askField, clearReports, fillPage, lastReports, tracked, refreshMissing, watchChanges } from './fill'
 import { genericPosting, mergePosting, postingFromJsonLd } from './posting'
 import { canUndo, undoFill } from './dom/history'
 import { applicationRoot, applyLinks, detectApplication } from './detect'
@@ -248,7 +248,9 @@ function main() {
       await report()
       const auto = autoFill()
       if (!auto || filling) return
-      const fresh = collectFields(document).filter((c) => !done.has(c.desc.zid) && !c.desc.value)
+      const root = applicationRoot(document)
+      if (!root) return
+      const fresh = collectFields(root).filter((c) => !done.has(c.desc.zid) && !c.desc.value)
       if (fresh.length >= 2) {
         await run(auto.resumeId, true).catch(() => undefined)
       }
@@ -278,6 +280,7 @@ function main() {
             application: Boolean(applicationRoot(document)),
             targets: window === window.top ? applyLinks(document) : [],
             canUndo: canUndo(),
+            reports: refreshMissing(lastReports),
           } satisfies ScanResult
         case 'armed':
           paused = false
@@ -297,6 +300,12 @@ function main() {
           setAuto({ resumeId: msg.resumeId })
           active = true
           return { reports: await run(msg.resumeId, false, msg.replace) }
+        case 'review': {
+          const field = tracked.get(msg.zid)?.c
+          const known = lastReports.some(r => r.zid === msg.zid && r.label === msg.label && r.status !== 'skipped')
+          if (!known || !field?.el.isConnected || field.el.matches('input[type=password],input[type=hidden]')) return null
+          return { value: readValue(field) }
+        }
         case 'focus': {
           const el = findByZid(msg.zid)
           if (!el) return { ok: false }
@@ -326,7 +335,7 @@ function main() {
 
   // Match scores on LinkedIn, Indeed and Handshake listings (top frame only).
   const scores = new Map<string, ListingScore>()
-  const asked = new Set<string>()
+  const descriptions = new Map<string, string>()
   let listingsOff = false
   let seenListing = ''
   // Applications already reported from this page, so each is sent once.
@@ -351,7 +360,8 @@ function main() {
     if (!site) return
     const p = listingPosting(site, document, url)
     // The job you have open is the one "Apply" is for.
-    if (p && seenListing !== p.jobId) {
+    const changed = p && descriptions.get(p.jobId) !== p.description
+    if (p && (seenListing !== p.jobId || changed)) {
       seenListing = p.jobId
       void showSideTab('job')
       send({ type: 'job:seen', posting: p }).catch(() => undefined)
@@ -361,12 +371,17 @@ function main() {
     const appliedOn = p ? site.appliedOn?.(document, p.jobId) : ''
     if (p && appliedOn) reportApplied([{ posting: p, date: appliedOn }])
     if (listingsOff) return
-    if (p && !scores.has(p.jobId) && !asked.has(p.jobId)) {
-      asked.add(p.jobId)
+    if (p && changed) {
+      descriptions.set(p.jobId, p.description)
+      scores.delete(p.jobId)
+      for (const pill of document.querySelectorAll('[data-zipply-pill]')) {
+        if (pill.getAttribute('data-zipply-pill') === p.jobId) pill.remove()
+      }
       const r = await send<ListingScore | { disabled: true } | { error: string }>({ type: 'score:posting', posting: p }).catch(() => null)
+      if (descriptions.get(p.jobId) !== p.description) return
       if (r && 'disabled' in r) listingsOff = true
       else if (r && !isError(r)) scores.set(p.jobId, r)
-      else asked.delete(p.jobId)
+      else descriptions.delete(p.jobId)
     }
     const s = p ? scores.get(p.jobId) : undefined
     const shown = site.jobId(url, document)

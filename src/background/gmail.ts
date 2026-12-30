@@ -11,7 +11,7 @@ import { db } from '@/lib/db'
 import { getSettings, updateSettings } from '@/lib/repo'
 import { gfetch, HttpError, SCOPES } from './google'
 import { refreshApplied, removeEmailRows, writeStatus } from './sheets'
-import { enqueue } from './queue'
+import { enqueue, failureState } from './queue'
 import { classifyEmailAi } from './ai/tasks'
 import { offscreen } from './ai/router'
 import { logFromEmail } from './log'
@@ -92,7 +92,7 @@ export async function applyStatus(entry: AppliedEntry, to: AppStatus, date: stri
   try {
     await writeStatus(update)
   } catch (e) {
-    await enqueue('status', update, e instanceof Error ? e.message : String(e))
+    await enqueue('status', update, e instanceof Error ? e.message : String(e), failureState(e))
   }
   await addEvent({ appId: entry.appId, company: entry.company, title: entry.title, from: entry.status, to, at: Date.now(), kind, note })
 }
@@ -182,15 +182,6 @@ async function knownAs(found: Discovered, text: string, date: string): Promise<A
   )
 }
 
-/**
- * Several applications at one company and an email that names none of their
- * roles: it's about the latest one it can move (a rejection, say, for the one
- * still open), else the latest.
- */
-function latestFor(rows: AppliedEntry[], status: AppStatus | null): AppliedEntry {
-  const newest = [...rows].sort((a, b) => (toISODate(b.dateApplied) || '').localeCompare(toISODate(a.dateApplied) || ''))
-  return (status && newest.find((r) => nextStatus(r.status, status).kind === 'apply')) || newest[0]
-}
 
 /** A decision or a next step, as opposed to an acknowledgment. */
 const decides = (s: AppStatus | null) => s !== null && s !== 'Received' && s !== 'Applied'
@@ -286,11 +277,10 @@ export async function syncGmail(): Promise<SyncResult> {
       // An application you sent yourself: about the place it went, and it says nothing about a status.
       const about = sent ? { ...email, from: header(m, 'To') } : email
       const matched = matchApplication(about, open)
-      const { candidates, also = [] } = matched
+      let candidates = matched.candidates
+      const also = matched.also ?? []
       let status: AppStatus | null = sent ? 'Applied' : classifyEmail(email.subject, email.body)
       let entry = matched.entry
-      // A tie between applications at the same company is not a puzzle: take the latest.
-      if (!entry && candidates.length > 1 && candidates.every((c) => sameCompany(c.company, candidates[0].company))) entry = latestFor(candidates, status)
 
       const how = { labeled: labeled.has(id), sent }
       const found = !entry && !candidates.length && date >= since ? discoverApplication(about, status, how) : null
@@ -298,7 +288,10 @@ export async function syncGmail(): Promise<SyncResult> {
       // The sheet has it under another name ("Cleoindia" for Cleo (India)): that row,
       // if it existed when the email was sent.
       const knownOpen = known.filter((k) => open.some((o) => o.key === k.key))
-      if (!entry && knownOpen.length && !sent) entry = latestFor(knownOpen, status)
+      if (!entry && knownOpen.length && !sent) {
+        candidates = knownOpen
+        if (knownOpen.length === 1) entry = knownOpen[0]
+      }
       if (found && !known.length) {
         // A confirmation in your label that the rules can't read (another language): received.
         await logFromEmail({ ...found, status: status ?? 'Received', date, subject: email.subject })
@@ -308,8 +301,8 @@ export async function syncGmail(): Promise<SyncResult> {
       } else if (!entry) {
         // You're asked only about a decision or a next step that can't be placed: an
         // acknowledgment for an application not in the sheet needs nothing from you.
-        if (decides(status) && date >= since) {
-          await db.unmatched.put({ messageId: id, reason: candidates.length ? 'Matches more than one application' : 'No matching application', candidates: candidates.map((c) => c.appId), at: Date.now() })
+        if ((decides(status) || (candidates.length > 1 && (status || mightMatter(email.subject, email.body)))) && date >= since) {
+          await db.unmatched.put({ messageId: id, suggestedStatus: status ?? undefined, reason: candidates.length ? 'Matches more than one application' : 'No matching application', candidates: candidates.map((c) => c.appId), at: Date.now() })
           unmatched++
         }
       } else {
@@ -341,7 +334,7 @@ export async function syncGmail(): Promise<SyncResult> {
             // No status change, but this is their first reply: record it in the sheet too.
             await db.applied.update(entry.key, { firstReply: date })
             const update = { appId: entry.appId, status: entry.status, firstReply: date, lastStatusChange: entry.lastStatusChange || date }
-            await writeStatus(update).catch((e) => enqueue('status', update, e instanceof Error ? e.message : String(e)))
+            await writeStatus(update).catch((e) => enqueue('status', update, e instanceof Error ? e.message : String(e), failureState(e)))
           }
         }
       }

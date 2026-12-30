@@ -132,8 +132,9 @@ export function hasSkill(skill: SkillDef | string, text: string): boolean {
 const TIER_WEIGHT: Record<KeywordTier, number> = { required: 2, preferred: 1, other: 1 }
 
 /** Dictionary terms found in the posting, ranked. */
-/** Fewer technical skills than this and a score means nothing (see MIN_KEYWORDS in lib/checks). */
-const FEW = 3
+/** Fewer technical skills than this and a score means nothing for role fit. */
+export const MIN_KEYWORDS = 3
+export const needsDetails = (text: string) => extractKeywords(text).filter(k => k.tech).length < MIN_KEYWORDS
 
 export function extractKeywords(posting: string): Keyword[] {
   const { parts, kept, skipped, lost } = split(posting)
@@ -142,7 +143,7 @@ export function extractKeywords(posting: string): Keyword[] {
   // When no job heading came after it, most of the posting was set aside and too
   // few skills are left, read all of it (less its legal boilerplate) rather than
   // show no score.
-  if (found.filter((k) => k.tech).length >= FEW || !lost || skipped <= kept) return found
+  if (found.filter((k) => k.tech).length >= MIN_KEYWORDS || !lost || skipped <= kept) return found
   const whole = lines(posting)
     .filter((l) => !BOILERPLATE.test(l))
     .join('\n')

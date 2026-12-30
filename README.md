@@ -1,25 +1,25 @@
 # Zipply
 
-**Zip through job applications.** Zipply is a free Chrome extension that fills out job applications from one saved profile, tells you whether a job is worth applying to before you start, and keeps a Google Sheet of everything you've applied to, updated from your email.
+**Zip through job applications.** Fill from a saved profile, compare resumes and track applications in your browser. Google Sheets, Gmail and AI are optional.
 
 It works on Workday, iCIMS, Greenhouse, Lever, Ashby, Oracle Recruiting Cloud and companies' own application forms. It never submits anything for you.
 
 Built by [Maazin Shaikh](https://www.linkedin.com/in/maazin-shaikh).
 
+
 <p align="center">
-  <img src="docs/images/panel-posting.png" width="300" alt="The Zipply panel on a job posting: a Maybe verdict, a match score of 81, and two resumes ranked side by side">
-  &nbsp;&nbsp;
-  <img src="docs/images/panel-filled.png" width="300" alt="The Zipply panel after filling a Greenhouse form: 8 fields filled and 2 to check">
+  <img src="docs/images/panel-posting.png" width="300" alt="Posting with a match score, experience check and two resume choices">
+  <img src="docs/images/panel-filled.png" width="300" alt="Filled form with Undo, masked answers and sources before the job score">
 </p>
 
 ## What it does
 
 - **Fills applications for you.** Press one button and Zipply fills names, contact details, work history, education, links, your resume file and the standard questions. Multi-page applications keep filling as you go.
 - **Follows the job through "Apply".** Read a posting on LinkedIn, Indeed or a careers page, press **Fill the application when it opens**, then click the site's Apply button. Zipply can follow a direct Apply link to the destination shown in the panel. Redirects or a different job may need another click.
-- **Tells you if a job is worth it.** Every posting gets an **Apply**, **Maybe** or **Skip** verdict, a match score, the skills you could add to your resume, the gaps you shouldn't fake, red flags, and a warning if you've already applied.
+- **Tells you if a job is worth it.** When enough skills are listed, you get an **Apply**, **Maybe** or **Skip** verdict, a match score, the skills you could add to your resume, the gaps you shouldn't fake, red flags, and a warning if you've already applied.
 - **Picks the right resume.** Keep up to 10 resumes. Zipply scores all of them against each job and suggests the best one, with what the others are missing.
 - **Shows scores while you browse.** On LinkedIn and Indeed, a small score appears next to each job you open, so you can skip bad fits early.
-- **Keeps your tracker up to date.** Each application you submit is added to a Google Sheet with a dashboard. Optional Gmail sync moves each one along (Received, Interview, Offer, Rejected) as replies come in.
+- **Tracks applications locally.** Open **Applications** to search, filter by stage, edit a status, keep private notes, see follow-ups due and export the filtered list. Google Sheets and Gmail sync are optional.
 - **Drafts answers that sound like you.** Optional AI drafts for application questions like "Why do you want to work here?": specific, in plain first person, built from your real experience and checked for anything your profile doesn't support.
 
 ## What it won't do
@@ -45,7 +45,15 @@ Built by [Maazin Shaikh](https://www.linkedin.com/in/maazin-shaikh).
 
 ## Install
 
-Zipply isn't in the Chrome Web Store, so you build it once on your computer. It takes about 10 minutes.
+### Install from a ZIP
+
+1. If you have the Zipply release ZIP, extract it into a folder you will keep. The folder should contain `manifest.json`.
+2. Open `chrome://extensions` in desktop Chrome, enable **Developer mode**, choose **Load unpacked** and select that folder.
+3. On **Your profile**, import a resume, check the extracted information and open **Try a sample application**. The preview has no submit button.
+
+Zipply is distributed outside the Chrome Web Store. A generic ZIP supports local tracking. Google sync requires the configured build below. To update an unpacked copy, keep the same folder and extension ID so you retain local data.
+
+### Build from source
 
 **You need:** desktop Chrome 120 or newer, [Node.js](https://nodejs.org/) 20.19 or newer, and [Git](https://git-scm.com/downloads). On Windows, run the commands below in **Git Bash**.
 
@@ -95,9 +103,9 @@ Everything here is on the **Profile** page. To get back to it, right-click the Z
 3. **Resumes.** Add up to 10 versions and give each a short tag, like "Data" or "Frontend". The tag is how Zipply refers to them when it picks the best one for a job. Each resume also gets an **ATS read** grade showing whether hiring software can read it. Click the grade for the details.
 4. **Filters** (optional). Set the scores that count as Apply and Maybe, your minimum salary, and the locations you'd work in. You can also list companies and words that rule a job out.
 5. **Writing samples** (optional). Paste two or three answers you've written yourself. AI drafts will copy your style: sentence length, tone and word choice.
-6. **Passphrase** (optional, under **Privacy and data**). Your data is always encrypted. With a passphrase, it's locked until you type it once per browser session.
+6. **Passphrase** (optional, under **Privacy and data**). The profile, resumes, saved descriptions and private notes are encrypted. Basic tracker records and pending sync operations are stored locally in readable form. With a passphrase, it's locked until you type it once per browser session.
 
-**Status**, at the top of the Profile page, shows what's working and what still needs setting up.
+**Status**, beside Connections in the Profile navigation, shows what's working and what still needs setting up.
 
 ## Optional: free AI drafts
 
@@ -110,7 +118,7 @@ Zipply counts its calls and stays under the daily limits shown there. When they 
 
 ## Optional: Google Sheets tracker and Gmail updates
 
-To log applications to a Google Sheet, your copy of Zipply needs its own free Google sign-in. Google requires this for every extension that isn't in the Web Store. It takes about 15 minutes, once. Without it, Zipply still fills and scores everything; your applications just wait in a local queue.
+To log applications to a Google Sheet, your copy of Zipply needs its own free Google sign-in. Google requires this for every extension that isn't in the Web Store. It takes about 15 minutes, once. Without it, use **Applications** locally. Connecting Sheets later syncs queued applications and status changes. Notes, saved descriptions and follow-up dates remain local. CSV exports include private notes and follow-up dates.
 
 1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create a new project. Don't add billing.
 2. Go to **APIs & Services → Library** and enable the **Google Sheets API**. If you want status updates from your email, also enable the **Gmail API**.
@@ -151,8 +159,8 @@ On LinkedIn and Indeed, open any job and a small score appears next to its title
 
 Open the panel on any job posting. You'll see:
 
-- **The verdict.** Apply, Maybe or Skip, with the reason. Click **Details** to see the four checks: role fit, level, logistics and pay.
-- **Red flags.** For example: posted a long time ago, no salary range, a vague description, or you already applied for this title recently.
+- **The verdict.** Apply, Maybe or Skip, with the reason. Click **Details** to see role fit, experience, work eligibility, job type, logistics and pay. Under Standard answers you can make selected preferences strict.
+- **Details to verify** include posted a long time ago, no salary range, a vague description, or you already applied for this title recently.
 - **The match score** for the selected resume, the skills you have that the resume doesn't mention (**Can add**), and the real gaps.
 - **Your resumes, ranked** for this job, with a line on why the best one wins. Click another resume to use it instead.
 
@@ -163,7 +171,7 @@ Skip is advice. It never stops you from filling an application.
 - **From a job posting:** press **Fill the application when it opens**, then click the site's Apply button. Check the destination shown in the panel before arming. For five minutes, a form on this posting or its identified Apply link can fill in this tab or a new one. For an unfamiliar destination, press **Fill this page** on the actual application.
 - **On an application form:** press **Fill this page**. Existing answers stay in place. Use **Replace** beside a skipped answer to use your profile value for that field. **Undo last fill** pauses autofill and restores unchanged native controls on this page. Later edits are kept. Review custom widgets and any rows the site added separately.
 
-The panel then lists every field:
+The panel puts empty required fields and sensitive or AI answers first. Press **Reveal** to inspect an answer on the current form. Expand the other filled answers for a full review.
 
 - **Green:** filled.
 - **Amber:** filled, but worth a look.
@@ -176,9 +184,11 @@ When **Draft open-ended answers while filling** is on (under **Connections**), a
 
 ### Submit
 
-Review the form and submit it yourself. When the site shows its "thank you" page, Zipply logs the application to your sheet. If it misses one, press **Log this job** in the panel.
+Review the form and submit it yourself. When the site shows its "thank you" page, Zipply saves the application locally and syncs it if you have connected Sheets. If it misses one, press **Log this job** in the panel.
 
 ### Follow up
+
+Open **Applications** from the panel or profile to find a job, review its description and resume, change status, or set a follow-up date. The **Follow-ups due** filter shows reminders in this view. The CSV button exports the current results.
 
 With Gmail sync on, Zipply checks your inbox every 2 hours and moves each application forward as replies arrive. Offers are flagged for you; it never acts on them. Anything it can't match is listed for you to sort.
 
@@ -190,9 +200,7 @@ Open the sheet's **Dashboard** tab for your weekly pace, response rate, intervie
 
 Got a job description by email or in a PDF? Paste it under **Resumes → Compare against a job description** to see your resumes ranked for it.
 
-<p align="center">
-  <img src="docs/images/resumes.png" width="640" alt="The Resumes page comparing two resumes against a pasted job description">
-</p>
+![Resume comparison with a pasted job description](docs/images/resumes.png)
 
 ## Updating
 
@@ -216,7 +224,7 @@ Zipply notices the new build and reloads itself within about a minute, or as soo
 
 ## Troubleshooting
 
-**Check Status first.** It's at the top of the Profile page and tells you what's wrong and what to do.
+**Check Status first.** It's in Profile navigation and tells you what's wrong and what to do.
 
 | Problem | What to do |
 | --- | --- |
@@ -260,7 +268,7 @@ Scoring runs in your browser with no AI calls.
 
 | Check | How |
 | --- | --- |
-| Match score | 55% keyword match, 25% skills coverage, 20% resume sections (Resume-Matcher's weights). Required skills count double. "JS" counts for "JavaScript", but "Java" never matches inside it. |
+| Match score | 80% weighted keywords and 20% resume title. Without a title, keywords carry the full weight. Required skills count double. With fewer than three technical skills, Zipply shows **Need more job details** and still surfaces explicit blockers. Resume formatting is assessed separately. "JS" counts for "JavaScript", but "Java" never matches inside it. |
 | Can add / Real gap | A missing skill is **Can add** if it's in your profile or another resume, otherwise a **Real gap**. |
 | Verdict | Role fit, level, logistics and pay. **Apply** at 65+ with nothing failing, **Maybe** at 45 to 64 or with one warning, **Skip** below 45 or on a dealbreaker, such as no sponsorship when you need it or a blocked company. Thresholds are editable under **Filters**. |
 | Best resume | The highest score wins. A tie goes to the resume covering more of the posting. Within 3 points is called a close call. |
@@ -277,7 +285,7 @@ Each submission adds a row with the date, company, job title, location, job ID, 
 
 The **Dashboard** tab uses plain spreadsheet formulas: applications per week with a chart, an activity calendar, a status funnel, response and interview rates, days to first reply, results by verdict, and stale applications.
 
-Gmail sync searches the last 30 days of mail from hiring systems and from companies in your sheet. It matches each email to one application, and statuses only move forward.
+Gmail sync searches the last 30 days of mail from hiring systems and from companies in your sheet. If several applications match, review the company, title, job ID and date under **Since last time** before choosing a row. Only records with the same employer and nonempty job ID can be updated together.
 
 </details>
 
@@ -306,6 +314,8 @@ A form saved with **Save form** can be dropped into `tests/fixtures/captured/` t
 Stack: Manifest V3, TypeScript, Vite with CRXJS, React, Tailwind, Dexie, pdf.js, mammoth, `@google/genai`, Vitest and Playwright.
 
 ## Credits
+
+Local search uses [Fuse.js](https://github.com/krisk/Fuse) and CSV export uses [Papa Parse](https://github.com/mholt/PapaParse).
 
 Zipply builds on these open-source projects. Thank you to their authors.
 

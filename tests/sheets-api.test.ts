@@ -11,9 +11,11 @@ const areaOf = (s: Record<string, unknown>) => ({
 const area = areaOf(store)
 ;(globalThis as unknown as { chrome: unknown }).chrome = {
   storage: { local: area, session: area, sync: areaOf(syncStore), onChanged: { addListener() {} } },
+  runtime: { getManifest: () => ({ oauth2: { client_id: "configured" } }) },
   identity: { getAuthToken: async () => ({ token: 't' }), removeCachedAuthToken: async () => {} },
 }
 
+let sheetRows: string[][] = []
 let sheets: string[] = []
 let failValuesOnce = false
 let getStatus = 200
@@ -44,7 +46,7 @@ globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
   if (url.includes('fields=sheets.properties'))
     return json({ sheets: [{ properties: { sheetId: 0, title: 'Applications' } }, { properties: { sheetId: 1, title: 'Dashboard' } }] })
   if (url.includes('fields=spreadsheetId')) return getStatus === 200 ? json({ spreadsheetId: 'x' }) : json({ error: { message: 'nope' } }, getStatus)
-  if (url.includes('/values/') && method === 'GET') return json({ values: [] })
+  if (url.includes('/values/') && method === 'GET') return json({ values: sheetRows })
   return json({ error: { message: `unexpected ${method} ${url}` } }, 500)
 }) as typeof fetch
 
@@ -53,6 +55,7 @@ const settings = () => store.settings as { sheetId: string; sheetReady: boolean;
 
 beforeEach(() => {
   for (const s of [store, syncStore]) for (const k of Object.keys(s)) delete s[k]
+  sheetRows = []
   sheets = []
   failValuesOnce = false
   getStatus = 200
@@ -66,6 +69,24 @@ describe('ensureSheet', () => {
     expect(await ensureSheet({ create: true })).toBe('sheet1')
     expect(await ensureSheet()).toBe('sheet1')
     expect(sheets).toHaveLength(1)
+  })
+
+  it('keeps a local status edit across a stale sheet refresh', async () => {
+    const { refreshApplied } = await import('@/background/sheets')
+    const { db } = await import('@/lib/db')
+    const { readTracker, editApplication } = await import('@/lib/tracker')
+    await ensureSheet({ create: true })
+    sheetRows = [['abc', '2026-01-02', 'Globex', 'Analyst', '', '10001', 'Other', '', 'Data', '83', 'Apply', '', 'Applied']]
+    await refreshApplied()
+    const [row] = await readTracker()
+    expect(row).toMatchObject({ sync: 'synced', resumeUsed: 'Data', matchScore: 83 })
+    await editApplication(row, 'Interview', 'private note', '')
+    await refreshApplied()
+    expect((await readTracker())[0]).toMatchObject({ status: 'Interview', notes: 'private note', sync: 'pending' })
+    await db.queue.clear()
+    sheetRows[0][12] = 'Interview'
+    await refreshApplied()
+    expect((await readTracker())[0].sync).toBe('synced')
   })
 
   it('never creates a sheet for reads, refreshes or Gmail status updates', async () => {

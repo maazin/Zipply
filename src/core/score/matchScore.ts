@@ -13,9 +13,9 @@ import type { MatchResult, Profile } from '@/shared/types'
 import { extractKeywords, hasSkill, skillDef, type Keyword } from './keywords'
 import { byFit } from './compare'
 
-// Resume-Matcher's WEIGHTS (they sum to 1.0). A part that can't be measured (no
-// job title, fewer than two dates) is left out and the rest share its weight.
-export const WEIGHTS = { keywordMatch: 0.4, skillsCoverage: 0.2, titleMatch: 0.15, sectionCompleteness: 0.15, dateConsistency: 0.1 }
+// Required skills count double in weightedMatch. Don't credit the same skills
+// twice, or give points for layout and date styles unrelated to the role.
+export const WEIGHTS = { keywordMatch: 0.8, titleMatch: 0.2 }
 
 // Section heading patterns (Resume-Matcher's _SECTION_PATTERNS).
 export const SECTION_PATTERNS: Record<'summary' | 'experience' | 'education' | 'skills', string[]> = {
@@ -174,25 +174,22 @@ export function computeMatch(input: ScoreInput): MatchResult {
   const { pct, matched, missing } = weightedMatch(keywords, input.resumeText)
   const kw = keywords.length ? Math.min(100, Math.max(0, pct)) : null
   const sk = skillsCoverage(keywords, input.resumeText, [])
-  const title = titleMatch(input.jobTitle ?? '', input.resumeText, input.profile.basics.headline)
+  const title = titleMatch(input.jobTitle ?? '', input.resumeText)
   const sec = sectionCompleteness(input.resumeText)
   const dates = dateConsistency(input.resumeText)
   // Resume-Matcher's compute_ats_score: a weighted mean over the parts that could be measured.
   const parts: [number | null, number][] = [
     [kw, WEIGHTS.keywordMatch],
-    [sk, WEIGHTS.skillsCoverage],
     [title, WEIGHTS.titleMatch],
-    [sec, WEIGHTS.sectionCompleteness],
-    [dates, WEIGHTS.dateConsistency],
   ]
   const measured = parts.filter((p): p is [number, number] => p[0] !== null)
-  const overall = measured.reduce((sum, [v, w]) => sum + v * w, 0) / measured.reduce((sum, [, w]) => sum + w, 0)
+  const overall = !kw && !title ? 0 : measured.reduce((sum, [v, w]) => sum + v * w, 0) / measured.reduce((sum, [, w]) => sum + w, 0)
 
   const elsewhere = [profileText(input.profile), ...(input.otherResumeTexts ?? [])].join('\n')
   const listed = new Set(input.profile.skills.map((s) => s.toLowerCase()))
   const canAdd: string[] = []
   const realGap: string[] = []
-  for (const k of missing.slice(0, 10)) {
+  for (const k of missing) {
     if (listed.has(k.term.toLowerCase()) || hasSkill(skillDef(k.term) ?? k.term, elsewhere)) canAdd.push(k.term)
     else realGap.push(k.term)
   }
@@ -205,6 +202,7 @@ export function computeMatch(input: ScoreInput): MatchResult {
     sectionCompleteness: Math.round(sec),
     titleMatch: title === null ? null : Math.round(title),
     dateConsistency: dates === null ? null : Math.round(dates),
+    requiredMissing: missing.filter(k => k.tier === 'required').map(k => k.term),
     matched: matched.map((k) => k.term),
     canAdd,
     realGap,

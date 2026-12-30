@@ -303,9 +303,11 @@ export function matchApplication(email: EmailParts, open: AppliedEntry[]): { ent
   if (!scored.length) return { entry: null, candidates: [] }
   const top = scored.filter((x) => x.s === scored[0].s).map((x) => x.e)
   if (top.length > 1) {
-    // The same job applied to twice (two rows, same company and title): the email is about both.
-    const same = (a: AppliedEntry) => `${a.companyNorm}|${a.title.trim().toLowerCase()}`
-    if (top.every((e) => same(e) === same(top[0]))) return { entry: top[0], candidates: top, also: top.slice(1) }
+    // A title can be reused for many requisitions. Only a nonempty employer
+    // and requisition ID together identify duplicate rows.
+    const first = top[0]
+    if (first.jobId.trim() && top.every(e => e.jobId === first.jobId && e.companyNorm === first.companyNorm))
+      return { entry: first, candidates: top, also: top.slice(1) }
     return { entry: null, candidates: scored.map((x) => x.e) }
   }
   return { entry: scored[0].e, candidates: [scored[0].e] }
