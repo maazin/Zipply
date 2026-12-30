@@ -85,9 +85,9 @@ async function addEvent(e: Omit<StatusEvent, 'id' | 'seen'>) {
 }
 
 /** Apply a status to one application, locally and in the sheet. */
-export async function applyStatus(entry: AppliedEntry, to: AppStatus, date: string, note: string, kind: StatusEvent['kind'] = 'change') {
+export async function applyStatus(entry: AppliedEntry, to: AppStatus, date: string, note: string, kind: StatusEvent['kind'] = 'change', automatic = true) {
   const firstReply = entry.firstReply || date
-  await db.applied.update(entry.key, { status: to, firstReply, lastStatusChange: date })
+  await db.applied.update(entry.key, { status: to, firstReply, lastStatusChange: date, beforeGmail: automatic ? entry.status : undefined })
   const update = { appId: entry.appId, status: to, firstReply, lastStatusChange: date }
   try {
     await writeStatus(update)
@@ -357,6 +357,6 @@ export async function messageSummary(id: string): Promise<{ from: string; subjec
 export async function assignEmail(messageId: string, appId: string, status: AppStatus): Promise<void> {
   const entry = await db.applied.where('appId').equals(appId).first()
   if (!entry) throw new Error('Application not found')
-  await applyStatus(entry, status, todayISO(), 'Assigned by you')
+  await applyStatus(entry, status, todayISO(), 'Assigned by you', 'change', false)
   await db.unmatched.delete(messageId)
 }

@@ -12,6 +12,8 @@ Built by [Maazin Shaikh](https://www.linkedin.com/in/maazin-shaikh).
   <img src="docs/images/panel-filled.png" width="300" alt="Filled form with Undo, masked answers and sources before the job score">
 </p>
 
+![Profile checklist and sample form](docs/images/profile.png)
+
 ## What it does
 
 - **Fills applications for you.** Press one button and Zipply fills names, contact details, work history, education, links, your resume file and the standard questions. Multi-page applications keep filling as you go.
@@ -20,7 +22,8 @@ Built by [Maazin Shaikh](https://www.linkedin.com/in/maazin-shaikh).
 - **Picks the right resume.** Keep up to 10 resumes. Zipply scores all of them against each job and suggests the best one, with what the others are missing.
 - **Shows scores while you browse.** On LinkedIn and Indeed, a small score appears next to each job you open, so you can skip bad fits early.
 - **Tracks applications locally.** Open **Applications** to search, filter by stage, edit a status, keep private notes, see follow-ups due and export the filtered list. Google Sheets and Gmail sync are optional.
-- **Drafts answers that sound like you.** Optional AI drafts for application questions like "Why do you want to work here?": specific, in plain first person, built from your real experience and checked for anything your profile doesn't support.
+- **Reviews AI suggestions with you.** Turn on written drafts and multiple-choice suggestions separately. Preview each answer before you insert or dismiss it.
+- **Shows fill quality on this device.** Opt in under **Fill quality** to see coverage by platform and count corrections. Turning it off clears the totals.
 
 ## What it won't do
 
@@ -180,7 +183,15 @@ The panel puts empty required fields and sensitive or AI answers first. Press **
 
 Click any row to jump to that field. Recognized steps of the same application keep filling. If Zipply cannot verify a new step, press Fill again.
 
-When **Draft open-ended answers while filling** is on (under **Connections**), application questions like "Why do you want to work here?" get a draft. Zipply doesn't write cover letters: a cover letter box is left for you. Drafts are marked **Draft**, and Zipply flags any claim it couldn't find in your profile.
+Under **Connections**, turn on **Draft open-ended answers while filling** or **Suggest multiple-choice answers** independently. Both start off for new profiles. **Ask AI** requests a single suggestion. Choose **Preview**, review the answer, then select **Insert** or **Dismiss**. Pending answers stay in the page’s memory. The AI leaves cover letters and sensitive questions to you.
+
+Written drafts show whether the profile check completed, flagged unsupported claims or was unavailable. Even a completed check can miss mistakes. Verify every answer before submitting.
+
+### Check fill quality
+
+**Profile → Fill quality** is optional and local. It counts fields filled out of those attempted by platform, the first manual correction to a filled field, successful file attachments and elapsed time from opting in to the first successful fill. Select **Reveal → Mark unexpected** to count an unexpected fill. Restoring the previous status after an automatic Gmail match counts as a reversal. A normal stage change does not.
+
+The statistics contain no answers, job names or URLs and are excluded from exports. Turning the switch off deletes them.
 
 ### Submit
 
@@ -189,6 +200,10 @@ Review the form and submit it yourself. When the site shows its "thank you" page
 ### Follow up
 
 Open **Applications** from the panel or profile to find a job, review its description and resume, change status, or set a follow-up date. The **Follow-ups due** filter shows reminders in this view. The CSV button exports the current results.
+
+Use the summary cards to show interviews, offers or follow-ups due. Select **Total** to return to the full list.
+
+![Application tracker in dark mode](docs/images/applications.png)
 
 With Gmail sync on, Zipply checks your inbox every 2 hours and moves each application forward as replies arrive. Offers are flagged for you; it never acts on them. Anything it can't match is listed for you to sort.
 
@@ -302,6 +317,8 @@ npm run typecheck
 ```bash
 npm run test:e2e
 ```
+
+The interface uses [Lucide](https://github.com/lucide-icons/lucide) icons and [Radix Primitives](https://github.com/radix-ui/primitives) switches. [Dexie](https://github.com/dexie/Dexie.js) keeps local statistics and the application tracker up to date.
 
 - `src/core`: pure logic (field matching, scores, Gmail rules, sheet layout, AI prompts), unit-tested with Vitest.
 - `src/content`: the content script. Reads and fills forms, with one adapter per ATS, and follows a job from posting to form.

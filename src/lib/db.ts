@@ -1,3 +1,4 @@
+import type { Quality } from './quality'
 import Dexie, { type EntityTable } from 'dexie'
 import type { AppliedEntry, QueueItem, StatusEvent, UnmatchedEmail } from '@/shared/types'
 import type { JobContext } from '@/shared/messages'
@@ -39,6 +40,7 @@ export interface UnloggedRow {
 export interface DetailRow extends Sealed { appId: string }
 
 export class ZipplyDB extends Dexie {
+  quality!: EntityTable<Quality, 'id'>
   details!: EntityTable<DetailRow, 'appId'>
   vault!: EntityTable<VaultRow, 'name'>
   resumes!: EntityTable<ResumeRow, 'id'>
@@ -67,6 +69,7 @@ export class ZipplyDB extends Dexie {
     // The answer bank is gone; this drops its table and everything in it.
     this.version(3).stores({ answers: null })
     this.version(4).stores({ details: 'appId' })
+    this.version(5).stores({ quality: 'id' })
   }
 }
 

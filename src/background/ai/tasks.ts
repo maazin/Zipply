@@ -24,10 +24,14 @@ export async function mapFields(fields: MapField[]): Promise<{ id: string; key: 
 }
 
 /** Second pass: flag claims the draft makes that the profile doesn't support. */
-async function ground(draft: string, profile: Profile): Promise<string[]> {
+async function ground(draft: string, profile: Profile): Promise<Pick<AiText, "grounding" | "warnings">> {
   const { system, prompt, schema } = groundingPrompt(draft, profile)
-  const r = await runAiJson<{ unsupported: string[] }>('check', system, prompt, schema)
-  return (r?.data.unsupported ?? []).filter((s) => typeof s === 'string' && s.trim()).slice(0, 5)
+  const r = await runAiJson<{ unsupported: unknown }>('check', system, prompt, schema).catch(() => null)
+  const list = r?.data?.unsupported
+  if (!Array.isArray(list) || !list.every(s => typeof s === 'string' && s.trim())) {
+    return { grounding: 'unavailable', warnings: [] }
+  }
+  return { grounding: 'checked', warnings: list.slice(0, 5) }
 }
 
 /**
@@ -52,7 +56,7 @@ export async function draftAnswer(question: string, posting: Posting | null, pro
   const r = await runAi('write', system, prompt)
   if (!r) return null
   const text = await polish(r.text, maxWords)
-  return { text, warnings: await ground(text, profile), model: r.model }
+  return { text, ...await ground(text, profile), model: r.model }
 }
 
 /** Which option of a multiple-choice question you'd pick, or -1 when your profile can't tell. */
@@ -60,7 +64,7 @@ export async function chooseOption(question: string, options: string[], posting:
   const { system, prompt, schema } = choicePrompt(question, options, posting, profile, foundOn)
   const r = await runAiJson<{ index: number }>('map', system, prompt, schema)
   if (!r) return null
-  const i = Number(r.data.index)
+  const i = r.data?.index
   return { index: Number.isInteger(i) && i >= 0 && i < options.length ? i : -1, model: r.model }
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ArrowDownToLine, ChevronDown, Search, CalendarClock, BriefcaseBusiness, MessagesSquare, Trophy } from 'lucide-react'
 import Fuse from 'fuse.js'
 import Papa from 'papaparse'
 import { liveQuery } from 'dexie'
@@ -7,7 +8,7 @@ import { editApplication, readTracker, syncLabels, type Application } from '@/li
 import { todayISO } from '@/shared/text'
 import type { AppStatus } from '@/shared/types'
 import { send } from '@/shared/messages'
-import { Button, Card, Input, Select, TextArea } from '@/ui/kit'
+import { Button, Card, Chip, Input, Select, TextArea } from '@/ui/kit'
 
 export function exportCsv(rows: Application[]) {
   return Papa.unparse(rows.map(a => ({
@@ -54,6 +55,7 @@ function Editor({ app, close }: { app: Application; close: () => void }) {
       <label>Application status<Select value={status} onChange={e => setStatus(e.target.value as AppStatus)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</Select></label>
       <label>Follow up on<Input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
     </div>
+    {app.beforeGmail && <div className="text-xs">Gmail updated this status. <Button size="sm" onClick={() => setStatus(app.beforeGmail!)}>Restore {app.beforeGmail}</Button></div>}
     <label className="block">Private notes<TextArea value={notes} onChange={e => setNotes(e.target.value)} /></label>
     <p className="text-xs text-muted">Notes and follow-up dates stay here and are included in CSV exports. Status syncs when you connect Sheets.</p>
     {error && <p role="alert" className="text-bad">{error}</p>}
@@ -80,16 +82,28 @@ export function Applications() {
   const results = (query.trim() ? search.search(query.trim()).map(m => m.item) : rows)
     .filter(a => (!status || a.status === status) && (!due || dueNow(a)))
   const resumes = new Set(rows.map(a => a.resumeUsed).filter(Boolean))
-  return <main id="applications" className="mx-auto max-w-5xl space-y-5 p-6 text-sm">
+  const clear = () => { setQuery(''); setStatus(''); setDue(false) }
+  const filters = [
+    { label: 'Total', count: rows.length, icon: BriefcaseBusiness, filter: '' },
+    { label: 'Interview', count: rows.filter(r => r.status === 'Interview').length, icon: MessagesSquare, filter: 'Interview' },
+    { label: 'Offer', count: rows.filter(r => r.status === 'Offer').length, icon: Trophy, filter: 'Offer' },
+    { label: 'Due now', count: rows.filter(dueNow).length, icon: CalendarClock, filter: 'due' },
+  ]
+  return <main id="applications" className="mx-auto max-w-5xl space-y-5 px-4 py-7 sm:px-8 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <a className="text-accent" href="#basics">← Profile</a>
-      <Button disabled={!results.length} onClick={() => download(results)}>Export CSV ({results.length})</Button>
+      <a className="flex items-center gap-1 font-medium text-accent" href="#basics"><ArrowLeft size={16} /> Profile</a>
+      <Button disabled={!results.length} onClick={() => download(results)}><ArrowDownToLine size={15} /> Export CSV ({results.length})</Button>
     </header>
-    <h1 className="text-2xl font-semibold">Applications</h1>
+    <h1 className="text-[32px] font-bold">Applications</h1>
     <p className="text-muted">Saved in this browser · Google Sheets is optional. Open a job to edit its status or add a note.</p>
     {error && <p role="alert">Unable to read applications. Unlock your profile and reload.</p>}
-    <div className="grid grid-cols-3 gap-3">
-      {['Total', 'Interview', 'Offer'].map(s => <Card key={s} className="p-4">{s}<div className="text-2xl font-semibold">{rows.filter(a => s === 'Total' || a.status === s).length}</div></Card>)}
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {filters.map(({ label, count, icon: Symbol, filter }) => <button key={label} aria-pressed={filter === 'due' ? due : !due && status === filter}
+        className="rounded-2xl border border-line bg-surface p-4 text-left shadow-xs hover:border-accent/50 aria-pressed:border-accent/40 aria-pressed:bg-accent/10 aria-pressed:text-accent"
+        onClick={() => { clear(); if (filter === 'due') setDue(true); else setStatus(filter) }}>
+        <span className="flex items-center justify-between font-medium">{label}<Symbol size={17} /></span>
+        <span className="mt-1 block text-3xl font-semibold tabular-nums">{count}</span>
+      </button>)}
     </div>
     {resumes.size > 0 && <details><summary className="cursor-pointer font-medium">Results by resume</summary>
       {[...resumes].map(name => {
@@ -99,20 +113,22 @@ export function Applications() {
       })}
     </details>}
     <div className="flex flex-wrap items-center gap-3">
-      <Input className="flex-1" aria-label="Search applications" placeholder="Company, role, job ID, resume or notes" value={query} onChange={e => setQuery(e.target.value)} />
+      <div className="relative min-w-[180px] flex-1"><Search className="absolute top-2.5 left-3 text-muted" size={16} />
+      <Input className="bg-surface pl-9" aria-label="Search applications" placeholder="Company, role, job ID, resume or notes" value={query} onChange={e => setQuery(e.target.value)} /></div>
       <Select className="sm:w-40" aria-label="Filter by status" value={status} onChange={e => setStatus(e.target.value)}>
         <option value="">All statuses</option>{STATUSES.map(s => <option key={s}>{s}</option>)}
       </Select>
       <label><input type="checkbox" checked={due} onChange={e => setDue(e.target.checked)} /> Follow-ups due ({rows.filter(dueNow).length})</label>
     </div>
+    {(query || due || status) && <button className="font-medium text-accent" onClick={clear}>Clear filters</button>}
     {!results.length && <Card className="p-6 text-center">{rows.length ? 'No matches. Try clearing the filters.' : 'Log a job from the Zipply panel to start your tracker.'}</Card>}
-    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+    <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
       {results.map(a => <li key={a.key}>
         <button className="grid w-full items-center gap-2 p-4 text-left hover:bg-sunken sm:grid-cols-[1fr_9rem_10rem]" aria-expanded={selected?.key === a.key}
           onClick={() => setSelected(selected?.key === a.key ? null : a)}>
           <span className="min-w-0 break-words"><strong>{a.title || 'Untitled role'}</strong><span className="block text-muted">{a.company} · {a.dateApplied || 'Undated'} {a.jobId && '· #' + a.jobId}</span></span>
-          <span>{a.status}{a.followUp && <span className={dueNow(a) ? 'block text-warn' : 'block text-muted'}>Follow up {a.followUp}</span>}</span>
-          <span className="text-xs text-muted">{syncLabels[a.sync]}</span>
+          <span><Chip tone={a.status === 'Offer' ? 'ok' : a.status === 'Interview' ? 'accent' : 'muted'}>{a.status}</Chip>{a.followUp && <span className={dueNow(a) ? 'block text-warn' : 'block text-muted'}>Follow up {a.followUp}</span>}</span>
+          <span className="flex items-center justify-between text-xs text-muted">{syncLabels[a.sync]} <ChevronDown className={selected?.key === a.key ? 'rotate-180' : ''} size={16} /></span>
         </button>
         {selected?.key === a.key && <Editor app={selected} close={() => setSelected(null)} />}
       </li>)}

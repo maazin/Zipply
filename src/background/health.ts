@@ -113,6 +113,7 @@ export async function diagnostics(): Promise<object> {
       models: s.models,
       dailyLimits: s.dailyLimits,
       autoDraft: s.autoDraft,
+      autoChoose: s.autoChoose,
       fillThreshold: s.fillThreshold,
       listingScores: s.listingScores,
       encrypted: s.encrypted,

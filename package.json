@@ -18,11 +18,13 @@
   },
   "dependencies": {
     "@google/genai": "2.27.0",
+    "@radix-ui/react-switch": "1.4.8",
     "dexie": "4.4.6",
     "fuse.js": "7.5.0",
     "i18n-iso-countries": "7.14.0",
     "libphonenumber-js": "1.13.19",
     "linkifyjs": "4.4.0",
+    "lucide-react": "1.97.0",
     "mammoth": "1.13.0",
     "papaparse": "5.7.2",
     "pdfjs-dist": "4.10.38",

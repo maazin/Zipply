@@ -3,6 +3,17 @@
 import { isOn, readValue, type Collected } from './collect'
 import { commit, setChecked, setSelect, setText } from './setValue'
 
+// One trusted edit per control group per fill. Synthetic input/change events
+// from the extension or site do not count as user corrections.
+const corrections = new WeakMap<Element, () => void>()
+export function countCorrection(group: Element[], increment: () => void) {
+  const once = () => {
+    group.forEach(el => corrections.delete(el))
+    increment()
+  }
+  group.forEach(el => corrections.set(el, once))
+}
+
 const touched = new WeakSet<Element>()
 export const edited = (el: Element) => touched.has(el)
 const observed = new WeakSet<Document>()
@@ -11,7 +22,10 @@ export function observeEdits(doc: Document) {
   observed.add(doc)
   const changed = (e: Event) => {
     const el = e.composedPath()[0]
-    if (e.isTrusted && el instanceof Element) touched.add(el)
+    if (e.isTrusted && el instanceof Element) {
+      touched.add(el)
+      corrections.get(el)?.()
+    }
   }
   doc.addEventListener('input', changed, true)
   doc.addEventListener('change', changed, true)
@@ -121,6 +135,7 @@ export function undoFill() {
       skipped++
       continue
     }
+    for (const e of group) corrections.delete(e.el)
     for (const e of group) if (!same(e.before, e.after)) e.before.restore!()
     if (group.every(e => same(snapshot(e.el), e.before))) restored++
     else skipped++

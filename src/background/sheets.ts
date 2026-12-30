@@ -275,6 +275,10 @@ export async function refreshApplied(): Promise<AppliedEntry[]> {
         if (local) rows.set(rec.appId, { ...local, status: rec.status, firstReply: rec.firstReply, lastStatusChange: rec.lastStatusChange })
       }
     }
+    for (const entry of previous) {
+      const current = rows.get(entry.appId)
+      if (entry.beforeGmail && current?.status === entry.status) current.beforeGmail = entry.beforeGmail
+    }
     const result = [...rows.values()]
     await db.applied.clear()
     await db.applied.bulkPut(result)

@@ -1,11 +1,13 @@
+import { LayoutList, Settings2, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppliedEntry, FieldReport, Posting, Profile, ResumeMeta, Settings, StatusEvent, UnmatchedEmail } from '@/shared/types'
-import type { AiText, FrameInfo, JobContext, LogResult, ScanResult } from '@/shared/messages'
+import type { AiText, Proposal, FrameInfo, JobContext, LogResult, ScanResult } from '@/shared/messages'
 import { isError, send, sendToFrame } from '@/shared/messages'
 import { computeVerdict } from '@/core/score/verdict'
 import { appliedLine } from '@/core/score/applied'
 import { getProfile, listResumes } from '@/lib/repo'
 import { isLocked, unlock } from '@/lib/keys'
+import { measure, quality } from '@/lib/quality'
 import { liveQuery } from 'dexie'
 import { syncLabels, syncState } from '@/lib/tracker'
 import { isSensitive } from '@/shared/profileKeys'
@@ -377,7 +379,7 @@ export function App() {
     <Shell>
       <JobHeader title={posting?.title || 'This page'} company={posting?.company || (tab?.url ? new URL(tab.url).hostname : '')} location={posting?.location ?? ''} ats={ats} />
       {!hasForm && assessment}
-      <div className={cx('flex flex-col gap-2', hasForm && 'sticky top-0 z-10 bg-surface p-2 shadow-sm rounded-xl')}>
+      <div className={cx('flex flex-col gap-2', hasForm && 'glass sticky top-1 z-10 rounded-2xl p-3')}>
         {resumes.length > 0 && <label className="flex items-center gap-2 text-xs font-medium">
           Resume
           <Select aria-label="Selected resume" className="min-w-0 flex-1" value={resumeId ?? ''} disabled={filling}
@@ -407,7 +409,7 @@ export function App() {
         {error && <p className="text-center text-xs text-bad">{error}</p>}
       </div>
 
-      {undoFrame != null && <Button size="sm" disabled={filling} onClick={undo}>Undo last fill</Button>}
+      {undoFrame != null && <Button size="sm" disabled={filling} onClick={undo}><Undo2 size={15} />Undo last fill</Button>}
       {undoNote && <p role="status" className="text-xs text-muted">{undoNote}</p>}
       {reports && <FieldList reports={reports} tabId={tab!.id!} onReplace={(zid) => fill([zid])} busy={filling} />}
 
@@ -431,17 +433,17 @@ function mergeReports(prev: FieldReport[] | null, next: FieldReport[], frameId: 
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative isolate mx-auto flex min-h-screen max-w-xl flex-col gap-4 px-4 py-4">
+    <div className="relative isolate mx-auto flex min-h-screen max-w-xl flex-col gap-3 px-3 py-4">
       {/* A wash of the logo's colors behind the top of the panel. */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-44 bg-linear-to-b from-brand-from/12 via-brand-to/5 to-transparent" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-44 bg-linear-to-b from-accent/10 via-accent/5 to-transparent" />
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-2 text-sm font-bold tracking-tight">
           <Logo size={22} />
           Zipply
         </span>
-        <button className="ml-auto mr-3 text-xs font-medium text-accent" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html#applications') })}>Applications</button>
+        <button className="ml-auto mr-2 flex items-center gap-1.5 rounded-full bg-surface/80 px-3 py-1.5 text-xs font-semibold text-accent" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html#applications') })}><LayoutList size={14} />Applications</button>
         <button aria-label="Profile and settings" title="Profile and settings" onClick={openProfile} className="rounded-md p-1 text-muted hover:bg-sunken hover:text-ink">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+          <Settings2 size={18} />
         </button>
       </div>
       {children}
@@ -453,12 +455,12 @@ function Shell({ children }: { children: React.ReactNode }) {
 function JobHeader({ title, company, location, ats }: { title: string; company: string; location: string; ats: ScanResult['ats'] }) {
   const initial = (company.replace(/^(the|www)\b\.?\s*/i, '').match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase()
   return (
-    <header className="flex items-start gap-3">
+    <header className="flex items-start gap-3 px-1 py-2">
       <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-xl bg-linear-to-br from-brand-from to-brand-to text-lg font-bold text-white shadow-sm shadow-brand-to/25">
         {initial}
       </span>
       <div className="min-w-0 flex-1">
-        <h1 className="line-clamp-2 text-base font-semibold leading-snug">{title}</h1>
+        <h1 className="line-clamp-2 text-[19px] font-bold leading-snug">{title}</h1>
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-muted">
           {company && <span className="max-w-full truncate font-medium text-ink/80">{company}</span>}
           {location && <><span aria-hidden className="text-faint">·</span><span className="max-w-full truncate">{location}</span></>}
@@ -655,6 +657,11 @@ function StatusIcon({ r }: { r: FieldReport }) {
 
 function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]; tabId: number; onReplace: (id: string) => void; busy: boolean }) {
   const [expanded, setExpanded] = useState(false)
+  const [metrics, setMetrics] = useState(false)
+  useEffect(() => {
+    const sub = liveQuery(async () => Boolean(await quality())).subscribe(setMetrics)
+    return () => sub.unsubscribe()
+  }, [])
   const routine = reports.filter(r => rank(r) === 3).length
   const filled = reports.filter(r => !r.missing && r.status !== 'skipped').length
   const check = reports.filter(r => rank(r) === 1).length
@@ -663,7 +670,7 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
   return (
     <Card>
       <div className="border-b border-line px-4 pt-3 pb-2.5">
-        <div className="flex items-center gap-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-2 text-[13px]">
           <span className="font-semibold">{filled} of {reports.length} filled</span>
           <span className="ml-auto flex items-center gap-1.5 text-muted"><Dot tone="warn" />{check} to check</span>
           {missing > 0 && <span className="flex items-center gap-1.5 text-bad"><Dot tone="bad" />{missing} required</span>}
@@ -675,9 +682,9 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
           <span className="bg-bad" style={{ width: `${(missing / Math.max(1, reports.length)) * 100}%` }} />
         </div>
       </div>
-      <ul className="max-h-[50vh] overflow-y-auto py-1">
+      <ul className="max-h-[52vh] overflow-y-auto py-1">
         {sorted.filter(r => expanded || rank(r) < 3).map((r, i) => (
-          <li key={`${r.frameId}:${r.zid}:${i}`} className="flex items-start">
+          <li key={`${r.frameId}:${r.zid}:${i}`} className="flex flex-wrap items-start">
             <button
               disabled={!r.zid}
               onClick={() => r.zid && sendToFrame(tabId, r.frameId ?? 0, { type: 'focus', zid: r.zid }).catch(() => undefined)}
@@ -685,9 +692,9 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
             >
               <StatusIcon r={r} />
               <span className="min-w-0 flex-1">
-                <span className={cx('block text-[13px]', r.key !== 'workAuthorized' && r.key !== 'needsSponsorship' && 'truncate', r.missing && 'text-bad')}>
+                <span className={cx('block text-[13px]', !r.proposalId && r.key !== 'workAuthorized' && r.key !== 'needsSponsorship' ? 'truncate' : 'break-words', r.missing && 'text-bad')}>
                   {r.label}
-                  {r.status === 'draft' && <span className="ml-1.5 rounded bg-warn/12 px-1 py-px text-[11px] font-medium text-warn">Draft</span>}
+                  {r.status === 'draft' && <span className="ml-1.5 rounded bg-ok/12 px-1 py-px text-[11px] font-medium text-ok">Approved</span>}
                 </span>
                 {(r.missing || r.reason || r.warnings?.length) && (
                   <span className="block text-xs text-muted">
@@ -697,8 +704,9 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
                 )}
               </span>
             </button>
-            {r.status !== 'skipped' && <Answer key={r.label} report={r} tabId={tabId} />}
+            {r.status !== 'skipped' && <Answer metrics={metrics} key={r.label} report={r} tabId={tabId} />}
             {r.canReplace && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onReplace(r.zid)}>Replace</Button>}
+            {r.proposalId && <Suggestion key={r.proposalId} report={r} tabId={tabId} />}
             {r.askAi && r.status === 'skipped' && <AskAi report={r} tabId={tabId} />}
           </li>
         ))}
@@ -710,9 +718,40 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
   )
 }
 
+function Suggestion({ report, tabId }: { report: FieldReport; tabId: number }) {
+  const [preview, setPreview] = useState<Proposal>()
+  const [error, setError] = useState('')
+  const [waiting, setWaiting] = useState(false)
+  async function review(action: 'read' | 'insert' | 'dismiss') {
+    setWaiting(true)
+    const reply = await sendToFrame<Proposal | FieldReport | { error: string }>(tabId, report.frameId ?? 0, {
+      type: 'proposal', zid: report.zid, id: report.proposalId!, action,
+    }).catch(() => null)
+    setWaiting(false)
+    if (!reply || isError(reply)) setError(reply?.error || 'Fill again to review this question.')
+    else if ('text' in reply) setPreview(reply)
+  }
+  if (error) return <p role="alert" className="w-full px-4 pb-3 text-xs text-warn">{error}</p>
+  if (!preview) return <Button variant="soft" size="sm" disabled={waiting} onClick={() => review('read')}>Preview</Button>
+  return <div className="mx-3 mb-3 w-full space-y-2 rounded-xl bg-accent/5 p-3 text-xs">
+    <p className="font-semibold text-accent">Suggested by {preview.model}</p>
+    <p className="whitespace-pre-wrap break-words text-sm">{preview.text}</p>
+    {!preview.choice && (preview.grounding !== 'checked'
+      ? <p className="text-warn">Fact check unavailable. Verify the draft yourself.</p>
+      : preview.warnings.length
+        ? <p className="break-words text-warn">Unsupported by your profile: {preview.warnings.join(' · ')}</p>
+        : <p className="text-ok">Profile check complete. No issues flagged.</p>)}
+    <div className="flex gap-2">
+      <Button variant="primary" size="sm" disabled={waiting} onClick={() => review('insert')}>Insert</Button>
+      <Button size="sm" disabled={waiting} onClick={() => review('dismiss')}>Dismiss</Button>
+    </div>
+  </div>
+}
+
 // Read only the selected answer from its frame. Never write values to reports or storage.
-function Answer({ report, tabId }: { report: FieldReport; tabId: number }) {
+function Answer({ report, tabId, metrics }: { metrics: boolean; report: FieldReport; tabId: number }) {
   const [revealed, setRevealed] = useState<{ report: FieldReport; text: string } | null>(null)
+  const [flagged, setFlagged] = useState(false)
   const visible = revealed?.report === report
   const sources = { file: 'Resume file', adapter: 'Profile · site rule', rules: 'Profile rule', 'ai-map': 'AI match', 'ai-draft': 'AI answer', none: 'Form' }
   return <div className="max-w-[48%] px-2 py-1 text-xs">
@@ -725,6 +764,10 @@ function Answer({ report, tabId }: { report: FieldReport; tabId: number }) {
       }).catch(() => null)
       setRevealed({ report, text: result ? result.value || 'Empty' : 'Check the form' })
     }}>{visible ? 'Hide' : '•••• Reveal'}</button>
+    {metrics && visible && <button className="block text-warn" disabled={flagged}
+      onClick={async () => { if (await measure('unexpected')) setFlagged(true) }}>
+      {flagged ? 'Counted locally' : 'Mark unexpected'}
+    </button>}
   </div>
 }
 
@@ -759,6 +802,7 @@ function AskAi({ report, tabId }: { report: FieldReport; tabId: number }) {
 
 function rank(r: FieldReport) {
   if (r.missing) return 0
+  if (r.proposalId) return 1
   if (r.status === 'skipped') return 2
   if (r.status === 'draft' || r.status === 'low' || r.source.startsWith('ai-') || (r.key && isSensitive(r.key))) return 1
   return 3

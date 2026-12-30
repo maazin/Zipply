@@ -14,12 +14,15 @@ let worker: Worker
 let extId: string
 const errors: string[] = []
 
-test.beforeAll(async () => {
-  context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'zipply-')), {
+test.beforeEach(async () => {
+  errors.length = 0
+  context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,
     args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
   })
+  // Every site in this suite is a fixture. Never fall through to the network.
+  await context.route(/^https?:/, route => route.abort('blockedbyclient'))
   await context.route('https://boards.greenhouse.io/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: readFileSync(join(FIX, 'greenhouse.html'), 'utf8') }),
   )
@@ -65,11 +68,12 @@ test.beforeAll(async () => {
   context.on('page', (p) => p.on('console', (m) => m.type() === 'error' && errors.push(`${p.url()}: ${m.text()}`)))
 })
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   await context?.close()
+  expect(errors.filter(e => !/favicon|ERR_FILE_NOT_FOUND/.test(e))).toEqual([])
 })
 
-// Every worker starts with a profile, including a filtered run or a restart.
+// Every test starts with a profile, including a filtered run or a restart.
 async function seedProfile() {
   // Installation opens Profile itself. Reuse it instead of racing that navigation.
   const optionsUrl = `chrome-extension://${extId}/src/options/index.html`
@@ -110,6 +114,12 @@ test('Profile page reopens with the imported profile', async () => {
   const page = await context.newPage()
   await page.goto(`chrome-extension://${extId}/src/options/index.html`)
   await expect(page.locator('#basics input').first()).toHaveValue('Ada')
+  await expect(page.getByText('3 of 3 complete')).toBeVisible()
+  await page.getByRole('link', { name: /Work eligibility/ }).click()
+  await expect(page.locator('nav [aria-current]')).toHaveText('Standard answers')
+  await page.setViewportSize({ width: 375, height: 720 })
+  await page.getByLabel('Jump to section').selectOption('quality')
+  await expect(page.locator('#quality')).toBeInViewport()
   await page.close()
 })
 
@@ -597,7 +607,8 @@ test('Holds 10 resumes, ranks all 10, and refuses an 11th', async () => {
   opts.on('pageerror', (e) => errors.push(e.message))
   await opts.goto(`chrome-extension://${extId}/src/options/index.html`)
   const section = opts.locator('#resumes')
-  // Wait for the two resumes added earlier before counting.
+  await expect(section.getByText('resume.pdf')).toBeVisible()
+  await section.locator('input[type=file]').first().setInputFiles(join(FIX, 'resume-frontend.docx'))
   await expect(section.getByText('resume-frontend.docx')).toBeVisible({ timeout: 15_000 })
   const have = await section.locator('input[placeholder="Tag"]').count()
   expect(have).toBe(2)
@@ -630,7 +641,7 @@ const jobOf = (pattern: string) =>
     return ((await chrome.storage.session.get(key))[key] as { posting: { title: string; company: string; description: string; url: string } } | undefined) ?? null
   }, pattern)
 
-test('Keeps the job from a posting page through "Apply" to the form on another site', async () => {
+async function routeHandoff() {
   const form = readFileSync(join(FIX, 'custom.html'), 'utf8')
   const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title: 'Analytics Engineer', hiringOrganization: { '@type': 'Organization', name: 'Hooli' }, description: '<p>Requirements:</p><ul><li>SQL and dbt</li><li>Python</li></ul>' + '<p>You will own the warehouse models that every team reads from.</p>'.repeat(4) })
   await context.route('https://jobs.hooli.xyz/**', (route) =>
@@ -638,6 +649,10 @@ test('Keeps the job from a posting page through "Apply" to the form on another s
   )
   await context.route('https://apply.hooli-talent.net/**', (route) => route.fulfill({ contentType: 'text/html', body: form }))
 
+}
+
+test('Keeps the job from a posting page through "Apply" to the form on another site', async () => {
+  await routeHandoff()
   // Same tab: the posting page is remembered, then "Apply" goes to another site.
   const page = await context.newPage()
   await page.goto('https://jobs.hooli.xyz/analytics-engineer')
@@ -714,6 +729,7 @@ test('An active fill cannot follow a tab to another employer or a checkout', asy
 })
 
 test('"Fill the application when it opens" on a posting page fills the form after Apply', async () => {
+  await routeHandoff()
   const page = await context.newPage()
   await page.goto('https://jobs.hooli.xyz/analytics-engineer')
   const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'https://jobs.hooli.xyz/*' }))[0].id!)
@@ -1168,9 +1184,99 @@ test('Thin posting keeps the chosen resume and local log across reload, dashboar
     const download = opts.waitForEvent('download')
     await opts.getByRole('button', { name: 'Export CSV (1)' }).click()
     expect(readFileSync(await (await download).path(), 'utf8')).toContain('Bring examples')
+    await opts.getByRole('button', { name: /^Offer 0/ }).click()
+    await expect(row).toHaveCount(0)
+    await opts.getByRole('button', { name: /^Due now/ }).click()
+    await expect(row).toBeVisible()
+    await opts.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(opts.getByLabel(/Follow-ups due/)).not.toBeChecked()
   } finally { await opts.close(); await panel.close(); await page.close() }
 })
 
-test('No console errors on extension pages', () => {
-  expect(errors.filter((e) => !/favicon|ERR_FILE_NOT_FOUND/.test(e))).toEqual([])
+test('Fill quality counts trusted edits, attachments and unexpected fills only with consent', async () => {
+  const opts = await context.newPage()
+  await opts.goto(`chrome-extension://${extId}/src/options/index.html#quality`)
+  const toggle = opts.getByRole('switch', { name: 'Keep local fill statistics' })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  const page = await context.newPage()
+  await page.goto('https://boards.greenhouse.io/globex/jobs/987654')
+  const id = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'https://boards.greenhouse.io/*' }))[0].id!)
+  const panel = await context.newPage()
+  await panel.setViewportSize({ width: 340, height: 800 })
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/index.html?tabId=${id}`)
+  await panel.getByRole('button', { name: 'Fill this page' }).click()
+  const section = opts.locator('#quality')
+  const count = (name: string) => section.getByText(name, { exact: true }).locator('..').locator('dd')
+  await expect(count('Files attached')).toHaveText('1', { timeout: 15000 })
+  await expect(section.getByLabel('Greenhouse')).toBeVisible()
+  await expect(count('Fields corrected')).toHaveText('0')
+  await page.fill('#phone', '5551234')
+  await page.fill('#phone', '55512345')
+  await page.locator('#phone').blur()
+  await expect(count('Fields corrected')).toHaveText('1')
+  await panel.getByRole('button', { name: /Show .* other filled answers/ }).click()
+  await panel.getByRole('button', { name: /Reveal First Name/i }).click()
+  await panel.getByRole('button', { name: 'Mark unexpected' }).click()
+  await expect(count('Unexpected fills')).toHaveText('1')
+  await toggle.click()
+  await expect(section.getByText('Fields corrected')).toHaveCount(0)
+  await toggle.click()
+  await expect(count('Files attached')).toHaveText('0')
+})
+
+test('Review AI choices and drafts before insertion in a narrow dark panel', async () => {
+  await worker.evaluate(() => {
+    Object.defineProperty(globalThis, 'LanguageModel', { configurable: true, value: {
+      availability: async () => 'available',
+      create: async () => ({
+        destroy() {},
+        prompt: async (_: string, options: { responseConstraint?: object }) => {
+          const schema = JSON.stringify(options?.responseConstraint ?? {})
+          if (schema.includes('unsupported')) return '{"unsupported":[]}'
+          if (schema.includes('mappings')) return '{"mappings":[]}'
+          if (schema.includes('index')) return '{"index":1}'
+          return 'I built an analytics dashboard.'
+        },
+      }),
+    } })
+  })
+  const opts = await context.newPage()
+  await opts.goto(`chrome-extension://${extId}/src/options/index.html#connections`)
+  const drafts = opts.getByRole('switch', { name: /Draft open-ended/ })
+  const choices = opts.getByRole('switch', { name: /Suggest multiple-choice/ })
+  await drafts.click()
+  await expect(drafts).toBeChecked()
+  await expect(choices).not.toBeChecked()
+  await choices.press('Space')
+  await expect(choices).toBeChecked()
+  const page = await context.newPage()
+  const body = readFileSync(join(FIX, 'custom.html'), 'utf8').replace('</form>', '<label>Which team would you join?<select id="team"><option value="">Select</option><option>Data</option><option>Product</option></select></label></form>')
+  await page.route('**/jobs/613', route => route.fulfill({ contentType: 'text/html', body }))
+  await page.goto('https://careers.initech.com/jobs/613')
+  const id = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'https://careers.initech.com/*' }))[0].id!)
+  const panel = await context.newPage()
+  await panel.setViewportSize({ width: 320, height: 720 })
+  await panel.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/index.html?tabId=${id}`)
+  await panel.getByRole('button', { name: 'Fill this page' }).click()
+  await expect(panel.getByRole('button', { name: 'Preview' })).toHaveCount(2, { timeout: 15000 })
+  await panel.reload()
+  const draft = panel.getByRole('listitem').filter({ hasText: 'Tell us about' })
+  const choice = panel.getByRole('listitem').filter({ hasText: 'Which team' })
+  await choice.getByText('Preview').click()
+  await expect(choice).toContainText('Product')
+  await expect(page.locator('#team')).toHaveValue('')
+  await choice.getByText('Dismiss').click()
+  await expect(choice).toContainText('Dismissed')
+  await draft.getByText('Preview').click()
+  await expect(draft).toContainText('Profile check complete')
+  await expect(page.locator('textarea')).toHaveValue('')
+  expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await draft.getByText('Insert').click()
+  await expect(page.locator('textarea')).toHaveValue('I built an analytics dashboard.')
+  await expect(page.locator('#team')).toHaveValue('')
+  await panel.getByText('Undo last fill').click()
+  await expect(page.locator('textarea')).toHaveValue('')
 })

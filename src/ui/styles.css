@@ -1,23 +1,21 @@
 @import "tailwindcss";
 
-/* Color means something or isn't used: green filled, amber check, red required
-   and empty. Everything else is neutral, plus the logo's blue-to-violet for the
-   main button and Zipply's own marks. */
+/* Semantic colors follow the system appearance. */
 :root {
   color-scheme: light dark;
 }
 
 @theme {
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --color-bg: light-dark(#f7f7f8, #0f0f11);
-  --color-surface: light-dark(#ffffff, #18181b);
-  --color-sunken: light-dark(#f2f2f4, #121214);
-  --color-line: light-dark(#e4e4e7, #2a2a31);
+  --color-bg: light-dark(#f4f5f9, #101115);
+  --color-surface: light-dark(#ffffff, #1c1d22);
+  --color-sunken: light-dark(#eff1f6, #292a30);
+  --color-line: light-dark(#e0e3ea, #373840);
   --color-ink: light-dark(#18181b, #f4f4f5);
-  --color-muted: light-dark(#6b6b76, #a1a1aa);
-  --color-faint: light-dark(#9a9aa5, #71717a);
-  --color-accent: light-dark(#3b5bf0, #8ea4ff);
+  --color-muted: light-dark(#565e70, #b3b6c4);
+  --color-faint: light-dark(#646d80, #a3a8b8);
+  --color-accent: light-dark(#065fcc, #81baff);
   --color-accent-ink: light-dark(#ffffff, #0b1220);
   /* The logo's gradient. */
   --color-brand-from: #3d7bff;
@@ -37,6 +35,8 @@ body {
 
 body {
   margin: 0;
+  letter-spacing: -0.008em;
+  accent-color: var(--color-accent);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -55,4 +55,17 @@ select {
 
 ::selection {
   background: color-mix(in oklab, var(--color-accent) 25%, transparent);
+}
+
+button:enabled, summary, select:enabled { cursor: pointer }
+h1, h2 { letter-spacing: -.025em }
+h1 { text-wrap: balance }
+.glass {
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: saturate(160%) blur(22px);
+  border: 1px solid var(--color-line);
+  box-shadow: 0 6px 28px #1027550a;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition: none !important; animation: none !important }
 }

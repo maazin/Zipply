@@ -73,7 +73,8 @@ export function emptyProfile(): Profile {
 export const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
   fillThreshold: 0.75,
-  autoDraft: true,
+  autoDraft: false,
+  autoChoose: false,
   localAiOnly: false,
   models: { flash: 'gemini-flash-latest', flashLite: 'gemini-flash-lite-latest' },
   dailyLimits: { flash: 250, flashLite: 1000 },

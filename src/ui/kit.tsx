@@ -1,5 +1,6 @@
 // Small UI kit: thin borders and a hairline of shadow, system font, generous
 // spacing, and the logo's gradient on the one main button.
+import * as Switch from '@radix-ui/react-switch'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
 import { LOGO_SVG } from '@/shared/logo'
 
@@ -14,11 +15,11 @@ export function Button({ variant = 'secondary', size = 'md', className, ...p }: 
     <button
       {...p}
       className={cx(
-        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none',
+        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[11px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none',
         size === 'sm' && 'h-7 px-2.5 text-[13px]',
         size === 'md' && 'h-9 px-3.5 text-sm',
         size === 'lg' && 'h-11 px-5 text-[15px]',
-        variant === 'primary' && 'bg-linear-to-r from-brand-from to-brand-to text-white shadow-sm shadow-brand-to/30 hover:brightness-110 active:brightness-95',
+        variant === 'primary' && 'bg-accent text-accent-ink shadow-sm shadow-accent/20 hover:brightness-105 active:brightness-95',
         variant === 'secondary' && 'border border-line bg-surface shadow-xs hover:bg-sunken',
         variant === 'ghost' && 'text-muted hover:text-ink hover:bg-sunken',
         // Something the AI does: tinted, so it stands apart from plain actions.
@@ -31,7 +32,7 @@ export function Button({ variant = 'secondary', size = 'md', className, ...p }: 
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('rounded-xl border border-line bg-surface shadow-xs', className)}>{children}</div>
+  return <div className={cx('rounded-2xl border border-line bg-surface shadow-[0_2px_5px_#13254606,0_8px_24px_#13254604]', className)}>{children}</div>
 }
 
 /** A small heading over a group inside a card. */
@@ -102,7 +103,7 @@ export function Icon({ name, size = 14, className }: { name: keyof typeof ICONS;
   )
 }
 
-const control = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm placeholder:text-faint focus:border-accent focus:outline-none'
+const control = 'min-w-0 w-full rounded-[10px] border border-line bg-sunken/55 px-3 py-2 text-sm placeholder:text-faint focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none'
 
 export function Input(p: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...p} className={cx(control, 'h-9 py-0', p.className)} />
@@ -133,16 +134,10 @@ export function Field({ label, hint, children, className }: { label: string; hin
 export function Toggle({ checked, onChange, label, hint, disabled }: { disabled?: boolean; checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
     <label className="flex cursor-pointer items-start gap-3">
-      <button
-        type="button"
-        role="switch"
-        disabled={disabled}
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={cx('relative mt-0.5 h-5 w-9 shrink-0 rounded-full border border-line transition-colors', checked ? 'bg-accent' : 'bg-sunken')}
-      >
-        <span className={cx('absolute top-0.5 size-3.5 rounded-full bg-surface transition-all', checked ? 'left-[18px]' : 'left-0.5')} />
-      </button>
+      <Switch.Root disabled={disabled} aria-label={label} checked={checked} onCheckedChange={onChange}
+        className="mt-px flex h-[24px] w-[41px] shrink-0 cursor-pointer items-center rounded-full bg-ink/20 p-[2px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-accent">
+        <Switch.Thumb className="size-5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-[17px]" />
+      </Switch.Root>
       <span className="flex flex-col">
         <span className="text-sm">{label}</span>
         {hint && <span className="text-xs text-muted">{hint}</span>}

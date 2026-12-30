@@ -162,8 +162,9 @@ export function Connections() {
             <Field label="Daily limit, writing model"><Input type="number" min={0} value={s.dailyLimits.flash} onChange={(e) => patch({ dailyLimits: { ...s.dailyLimits, flash: Number(e.target.value) || 0 } })} /></Field>
             <Field label="Daily limit, light model"><Input type="number" min={0} value={s.dailyLimits.flashLite} onChange={(e) => patch({ dailyLimits: { ...s.dailyLimits, flashLite: Number(e.target.value) || 0 } })} /></Field>
           </div>
-          <div className="mt-4">
-            <Toggle checked={s.autoDraft} label="Draft open-ended answers while filling" hint="Drafts are marked in the panel and never submitted without your edit." onChange={(v) => patch({ autoDraft: v })} />
+          <div className="mt-4 space-y-3">
+            <Toggle checked={s.autoDraft} label="Draft open-ended answers while filling" hint="Review each draft in the panel before inserting it." onChange={(v) => patch({ autoDraft: v })} />
+            <Toggle checked={s.autoChoose} label="Suggest multiple-choice answers" hint="Choose whether to insert each suggestion. You can also use Ask AI for a single question." onChange={(v) => patch({ autoChoose: v })} />
           </div>
           <div className="mt-3">
             <Toggle checked={s.listingScores} label="Show match scores on LinkedIn and Indeed" hint="When you open a job in the results, a small score appears by its title and on its card. Scored on this laptop; nothing is fetched in the background." onChange={(v) => patch({ listingScores: v })} />

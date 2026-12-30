@@ -89,6 +89,29 @@ describe('ensureSheet', () => {
     expect((await readTracker())[0].sync).toBe('synced')
   })
 
+  it('preserves the previous Gmail status across sync and counts only an actual reversal', async () => {
+    const { refreshApplied } = await import('@/background/sheets')
+    const { applyStatus, assignEmail } = await import('@/background/gmail')
+    const { enableQuality, quality } = await import('@/lib/quality')
+    const { readTracker, editApplication } = await import('@/lib/tracker')
+    const { db } = await import('@/lib/db')
+    await ensureSheet({ create: true })
+    await enableQuality(true)
+    sheetRows = [['mail1', '2026-01-04', 'Globex', 'Engineer', '', '10002', 'Other', '', 'Data', '83', 'Apply', '', 'Applied']]
+    const [entry] = await refreshApplied()
+    await applyStatus(entry, 'Interview', '2026-01-05', 'Automatic match')
+    sheetRows[0][12] = 'Interview'
+    await refreshApplied()
+    const row = (await readTracker()).find(r => r.appId === 'mail1')!
+    expect(row.beforeGmail).toBe('Applied')
+    await editApplication(row, 'Applied', '', '')
+    expect((await quality())?.reversed).toBe(1)
+    await assignEmail('manual', 'mail1', 'Interview')
+    expect((await db.applied.get(entry.key))?.beforeGmail).toBeUndefined()
+    await db.queue.clear()
+    await enableQuality(false)
+  })
+
   it('never creates a sheet for reads, refreshes or Gmail status updates', async () => {
     await expect(ensureSheet()).rejects.toBeInstanceOf(NoSheetError)
     await expect(readApplied()).rejects.toBeInstanceOf(NoSheetError)

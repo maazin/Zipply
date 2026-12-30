@@ -3,7 +3,7 @@
 // questions left: picks for multiple-choice ones, drafts for written ones.
 // Never clicks Next or Submit.
 import type { FieldReport, FillSource, FieldStatus } from '@/shared/types'
-import type { AiText, FillContext } from '@/shared/messages'
+import type { AiText, FillContext, Proposal } from '@/shared/messages'
 import { isError, send } from '@/shared/messages'
 import { KEY_DEF, type ProfileKey } from '@/shared/profileKeys'
 import { eligibilityField, eligibilityKey } from '@/core/matching/eligibility'
@@ -135,6 +135,8 @@ export interface FillOptions {
 }
 
 export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document = document, skip: Set<string> = new Set(), opts: FillOptions = {}): Promise<FieldReport[]> {
+  if (!skip.size && !opts.replace?.size) proposals.clear()
+  else for (const [zid, p] of proposals) if (p.url !== location.href || !p.c.el.isConnected || opts.replace?.has(zid)) proposals.delete(zid)
   const reports: FieldReport[] = []
 
   observeEdits(doc)
@@ -153,7 +155,11 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
 
   // AI field mapper for leftovers: labels and options only, never values.
   const leftovers = plan.filter((p) => (!history.replace.size || history.replace.has(p.zid)) && p.action === 'unresolved' && byZid.get(p.zid)?.desc.kind !== 'file')
-  const mappable = leftovers.filter((p) => !isQuestion(byZid.get(p.zid)!))
+  // Never use profile-key mapping to bypass approval for generated choices.
+  const mappable = leftovers.filter(p => {
+    const c = byZid.get(p.zid)!
+    return !CHOICE_KINDS.has(c.desc.kind) && !isQuestion(c)
+  })
   if (ctx.aiReady && mappable.length) {
     const res = await within(
       send<{ mappings: { id: string; key: string }[] } | { error: string }>({
@@ -206,7 +212,7 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
     const kind = item.action === 'unresolved' && !answered(c) ? askable(c) : null
     const room = kind === 'write' ? count('write') < MAX_DRAFTS_PER_PAGE : count('choose') < MAX_CHOICES_PER_PAGE
     tracked.set(c.desc.zid, { c, key: item.key, source: 'none' })
-    if (kind && room && ctx.autoDraft && ctx.aiReady && !drafting.has(c.desc.zid)) {
+    if (kind && room && (kind === 'choose' ? ctx.autoChoose : ctx.autoDraft) && ctx.aiReady && !drafting.has(c.desc.zid)) {
       toAsk.push({ c, kind, at: reports.length })
       reports.push(report(c, 'skipped', 'none', { reason: kind === 'write' ? 'Writing a draft…' : 'Choosing an answer…' }))
       continue
@@ -229,7 +235,7 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
   }
   const current = remember()
   if (!toAsk.length) return current
-  const answers = askAll(toAsk, reports, history, remember, opts.onDrafts)
+  const answers = askAll(toAsk, reports, history, doc, opts.onDrafts)
   if (opts.onDrafts) return current
   await answers
   return refreshMissing(reports, doc)
@@ -255,16 +261,9 @@ async function askOne(c: Collected, kind: Ask['kind'], history = new FillHistory
     if (isError(ai)) return report(c, 'skipped', 'none', { reason: ai.error, askAi: true })
     if (ai.index < 0) return report(c, 'skipped', 'none', { reason: "Your profile doesn't say. Answer this one yourself." })
     if (history.stopped() || answered(c)) return report(c, 'skipped', 'none', { reason: 'You answered it' })
-    const record = history.capture(c.members ?? [c.el])
     const pick = options[ai.index]
-    const el = c.el as HTMLElement
-    if (c.desc.kind === 'select') setSelect(el as HTMLSelectElement, pick.i)
-    else if (c.desc.kind === 'radio' && c.members) setRadio(c.members, pick.i)
-    else if (c.desc.kind === 'checkbox-group' && c.members) setCheckboxGroup(c.members, pick.i)
-    else if (!(await setCombobox(el, pick.text, { stopped: () => history.stopped() || edited(el) }))) return report(c, 'skipped', 'none', { reason: "Couldn't select the suggested option", askAi: true })
-    record()
-    tracked.set(c.desc.zid, { c, source: 'ai-draft' })
-    return report(c, 'draft', 'ai-draft', { reason: `Picked by ${ai.model}. Check it before you submit.` })
+    if (!pick) return report(c, 'skipped', 'none', { reason: 'No valid option' })
+    return propose(c, { text: pick.text, model: ai.model, choice: true, warnings: [] }, pick.i)
   }
 
   const maxWords = (c.el as HTMLTextAreaElement).maxLength > 0 ? Math.max(20, Math.floor((c.el as HTMLTextAreaElement).maxLength / 7)) : c.desc.kind === 'text' ? 40 : 150
@@ -272,34 +271,86 @@ async function askOne(c: Collected, kind: Ask['kind'], history = new FillHistory
   // You may have typed an answer while it was drafting.
   if (history.stopped() || answered(c)) return report(c, 'skipped', 'none', { reason: 'You answered it' })
   if (!ai || isError(ai) || !ai.text) return report(c, 'skipped', 'none', { reason: ai && isError(ai) ? ai.error : 'No draft this time', askAi: true })
-  const record = history.capture([c.el])
-  setText(c.el as HTMLElement, ai.text)
+  return propose(c, { text: ai.text, model: ai.model, choice: false, warnings: ai.warnings, grounding: ai.grounding ?? 'unavailable' })
+}
+
+// Suggestions live only in this frame. Only an opaque handle goes into reports.
+const proposals = new Map<string, { id: string; c: Collected; url: string; preview: Proposal; index?: number }>()
+function propose(c: Collected, preview: Proposal, index?: number) {
+  const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+  proposals.set(c.desc.zid, { id, c, preview, index, url: location.href })
+  return report(c, 'skipped', 'ai-draft', { proposalId: id, reason: 'Review suggestion' })
+}
+
+export function discardProposals() {
+  proposals.clear()
+  lastReports = lastReports.map(r => r.proposalId ? { ...r, proposalId: undefined, reason: 'Suggestion cleared', askAi: true } : r)
+}
+
+function updateReport(r: FieldReport, doc: Document) {
+  const at = lastReports.findIndex(x => x.zid === r.zid)
+  lastReports = refreshMissing(at < 0 ? [...lastReports, r] : lastReports.map((x, i) => i === at ? r : x), doc)
+  return lastReports.find(x => x.zid === r.zid) ?? r
+}
+
+export async function reviewProposal(zid: string, id: string, action: 'read' | 'insert' | 'dismiss', stopped = () => false): Promise<Proposal | FieldReport | { error: string }> {
+  const pending = proposals.get(zid)
+  const expired = { error: 'The form changed. Fill again to review it.' }
+  if (!pending || pending.id !== id || pending.url !== location.href || stopped()) return expired
+  const { c, preview, index } = pending
+  const doc = c.el.ownerDocument
+  if (action === 'read') return preview
+  proposals.delete(zid)
+  if (action === 'dismiss') return updateReport(report(c, 'skipped', 'none', { askAi: true, reason: 'Dismissed' }), doc)
+  // Re-read the question and options. A site may reuse an input for a new step.
+  const live = collectFields(doc).find(x => x.el === c.el && x.desc.zid === zid)
+  if (action !== 'insert' || !live || answered(live) || live.desc.kind !== c.desc.kind ||
+      labelOf(live) !== labelOf(c) || askable(live) !== (preview.choice ? 'choose' : 'write') ||
+      live.el.matches(':disabled, [readonly], [aria-disabled=true]')) return expired
+  const el = live.el
+  const history = new FillHistory(stopped)
+  const record = history.capture(live.members ?? [el])
+  if (!preview.choice) {
+    const limit = (el as HTMLInputElement).maxLength
+    if (limit >= 0 && preview.text.length > limit) return { error: 'Draft exceeds the field limit. Enter a shorter answer yourself.' }
+    setText(el, preview.text)
+  } else if (live.desc.kind === 'combobox') {
+    if (!await setCombobox(el, preview.text, { exact: true, stopped: () => history.stopped() || edited(el) || !el.isConnected })) return expired
+  } else {
+    if (index == null || live.desc.options[index] !== preview.text) return expired
+    if (live.desc.kind === 'select') {
+      if ((el as HTMLSelectElement).options[index]?.matches(':disabled')) return expired
+      setSelect(el as HTMLSelectElement, index)
+    } else if (live.members && !live.members[index]?.matches(':disabled, [aria-disabled=true]')) {
+      if (live.desc.kind === 'radio') setRadio(live.members, index)
+      else setCheckboxGroup(live.members, index)
+    } else return expired
+  }
   record()
-  tracked.set(c.desc.zid, { c, source: 'ai-draft' })
-  return report(c, 'draft', 'ai-draft', { reason: `Draft by ${ai.model}. Edit before you submit.`, warnings: ai.warnings })
+  tracked.set(zid, { c: live, source: 'ai-draft' })
+  return updateReport(report(live, 'draft', 'ai-draft', { reason: 'Approved by you' }), doc)
 }
 
 /** "Ask AI" from the panel, for one question the fill left. */
 export async function askField(zid: string, doc: Document = document, stopped?: () => boolean): Promise<FieldReport | { error: string }> {
-  const c = tracked.get(zid)?.c ?? collectFields(doc).find((x) => x.desc.zid === zid)
+  const c = collectFields(doc).find((x) => x.desc.zid === zid)
   if (!c) return { error: 'That question is no longer on the page.' }
   const kind = askable(c)
   if (!kind) return { error: "Zipply doesn't answer this one for you." }
+  if (answered(c)) return { error: 'This question already has an answer.' }
   if (drafting.has(zid)) return { error: 'Already working on it.' }
   drafting.add(zid)
   try {
     const r = await askOne(c, kind, new FillHistory(stopped))
     if (stopped?.()) return { error: 'Request cancelled' }
-    const at = lastReports.findIndex((x) => x.zid === zid)
-    lastReports = refreshMissing(at < 0 ? [...lastReports, r] : lastReports.map((x, i) => (i === at ? r : x)), doc)
-    return lastReports.find((x) => x.zid === zid) ?? r
+    return updateReport(r, doc)
   } finally {
     drafting.delete(zid)
   }
 }
 
 /** Answer each question in turn (quick picks first), replacing its "Writing a draft…" report. */
-async function askAll(items: Ask[], reports: FieldReport[], history: FillHistory, remember: () => void, onEach?: (reports: FieldReport[]) => void) {
+async function askAll(items: Ask[], reports: FieldReport[], history: FillHistory, doc: Document, onEach?: (reports: FieldReport[]) => void) {
   items.forEach(({ c }) => drafting.add(c.desc.zid))
   const ordered = [...items].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'choose' ? -1 : 1))
   for (const { c, kind, at } of ordered) {
@@ -309,12 +360,13 @@ async function askAll(items: Ask[], reports: FieldReport[], history: FillHistory
       drafting.delete(c.desc.zid)
     }
     if (history.stopped()) continue
-    remember()
+    reports[at] = updateReport(reports[at], doc)
     onEach?.([reports[at]])
   }
 }
 
 export function clearReports() {
+  proposals.clear()
   tracked.clear()
   lastReports = []
 }

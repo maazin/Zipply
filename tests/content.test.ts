@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { FillContext } from '@/shared/messages'
 import type { FieldReport } from '@/shared/types'
 import { collectFields } from '@/content/dom/collect'
-import { askField, fillPage } from '@/content/fill'
+import { askField, fillPage, reviewProposal, lastReports } from '@/content/fill'
 import { pickAdapter } from '@/content/adapters'
 import { workday, postedOn } from '@/content/adapters/workday'
 import { companyFromUrl, mergePosting, postingFromJsonLd, genericPosting } from '@/content/posting'
@@ -293,7 +293,13 @@ describe('AI drafts', () => {
       expect(reports.find((r) => /project/i.test(r.label))?.reason).toBe('Writing a draft…')
       answer({ text: 'I built a pipeline that cut load times in half.', model: 'test', warnings: [] })
       await vi.waitFor(() => expect(drafted).toHaveLength(1))
-      expect(drafted[0][0]).toMatchObject({ status: 'draft', source: 'ai-draft' })
+      const r = drafted[0][0]
+      expect(r).toMatchObject({ status: 'skipped', source: 'ai-draft' })
+      expect(JSON.stringify(lastReports)).not.toContain('pipeline')
+      expect(val('textarea[name="proj"]')).toBe('')
+      expect(await reviewProposal(r.zid, r.proposalId!, 'read')).toMatchObject({ grounding: 'unavailable', text: expect.stringContaining('pipeline') })
+      expect(val('textarea[name="proj"]')).toBe('')
+      expect(await reviewProposal(r.zid, r.proposalId!, 'insert')).toMatchObject({ status: 'draft' })
       expect(val('textarea[name="proj"]')).toMatch(/pipeline/)
     } finally {
       send.mockImplementation(async (m: unknown) => (sent.push(m), {}))
@@ -325,11 +331,17 @@ describe('AI answers for questions that aren\'t standard', () => {
     document.body.innerHTML = FORM
     chrome().mockImplementation(fake)
     try {
-      const reports = await fillPage(pickAdapter(new URL('https://careers.globex.com/apply'), document), { ...ctx(), autoDraft: true, aiReady: true }, document)
+      const reports = await fillPage(pickAdapter(new URL('https://careers.globex.com/apply'), document), { ...ctx(), autoDraft: true, autoChoose: true, aiReady: true }, document)
+      expect(val('select[name="heard"]')).toBe('')
+      expect(val('input[name="why"]')).toBe('')
+      expect(document.querySelector('input[name="onsite"]:checked')).toBeNull()
+      for (const r of reports.filter(x => x.proposalId)) {
+        expect(await reviewProposal(r.zid, r.proposalId!, 'insert')).toMatchObject({ status: 'draft' })
+      }
       expect((document.querySelector('select[name="heard"]') as HTMLSelectElement).value).toBe('LinkedIn')
       expect((document.querySelector('input[name="onsite"][value="y"]') as HTMLInputElement).checked).toBe(true)
       expect(val('input[name="why"]')).toMatch(/analytics team/)
-      expect(reports.find((r) => /hear about/.test(r.label))).toMatchObject({ status: 'draft', source: 'ai-draft' })
+      expect(lastReports.find((r) => /hear about/.test(r.label))).toMatchObject({ status: 'draft', source: 'ai-draft' })
       // Not sure: left for you, with no guess.
       expect((document.querySelector('select[name="sap"]') as HTMLSelectElement).value).toBe('')
       expect(reports.find((r) => /SAP/.test(r.label))?.reason).toMatch(/profile doesn't say/)
@@ -356,13 +368,50 @@ describe('AI answers for questions that aren\'t standard', () => {
       expect(reports.find((r) => /visa/i.test(r.label))?.askAi).toBeFalsy()
       expect(reports.find((r) => /Given name/.test(r.label))?.askAi).toBeFalsy()
       const r = await askField(heard.zid)
-      expect(r).toMatchObject({ status: 'draft' })
+      expect(r).toMatchObject({ status: 'skipped', proposalId: expect.any(String) })
+      expect(val('select[name="heard"]')).toBe('')
+      await reviewProposal(heard.zid, (r as FieldReport).proposalId!, 'insert')
       expect((document.querySelector('select[name="heard"]') as HTMLSelectElement).value).toBe('LinkedIn')
       expect(await askField(reports.find((r) => /visa/i.test(r.label))!.zid)).toMatchObject({ error: expect.any(String) })
     } finally {
       chrome().mockImplementation(async (m: unknown) => (sent.push(m), {}))
     }
   }, 20000)
+
+  it.each([true, false])('keeps drafts and choices independent with autoDraft=%s and dismisses without insertion', async autoDraft => {
+    document.body.innerHTML = FORM
+    chrome().mockImplementation(fake)
+    try {
+      const reports = await fillPage(pickAdapter(new URL('https://careers.globex.com/apply'), document), { ...ctx(), autoDraft, autoChoose: !autoDraft, aiReady: true })
+      const types = sent.map(m => (m as { type: string }).type)
+      expect(types.includes('ai:answer')).toBe(autoDraft)
+      expect(types.includes('ai:choose')).toBe(!autoDraft)
+      const r = reports.find(x => x.proposalId)!
+      await reviewProposal(r.zid, r.proposalId!, 'dismiss')
+      expect(await reviewProposal(r.zid, r.proposalId!, 'insert')).toHaveProperty('error')
+      expect(val('select[name="heard"]')).toBe('')
+      expect(val('input[name="why"]')).toBe('')
+    } finally {
+      chrome().mockImplementation(async (m: unknown) => (sent.push(m), {}))
+    }
+  })
+
+  it('rejects stale choices and preserves edits between preview and approval', async () => {
+    document.body.innerHTML = FORM
+    chrome().mockImplementation(fake)
+    try {
+      const reports = await fillPage(pickAdapter(new URL('https://careers.globex.com/apply'), document), { ...ctx(), autoDraft: true, autoChoose: true, aiReady: true })
+      document.querySelector('select[name="heard"]')!.children[2].textContent = 'Other'
+      document.querySelector<HTMLInputElement>('input[name="why"]')!.value = 'My answer'
+      for (const r of reports.filter(r => r.proposalId && /hear about|interested/.test(r.label))) {
+        expect(await reviewProposal(r.zid, r.proposalId!, 'insert')).toHaveProperty('error')
+      }
+      expect(val('select[name="heard"]')).toBe('')
+      expect(val('input[name="why"]')).toBe('My answer')
+    } finally {
+      chrome().mockImplementation(async (m: unknown) => (sent.push(m), {}))
+    }
+  })
 
   it('answers the questions but never writes a cover letter', async () => {
     document.body.innerHTML = `<form>
@@ -373,6 +422,9 @@ describe('AI answers for questions that aren\'t standard', () => {
     chrome().mockImplementation(fake)
     try {
       const reports = await fillPage(pickAdapter(new URL('https://careers.globex.com/apply'), document), { ...ctx(), autoDraft: true, aiReady: true }, document)
+      const draft = reports.find(r => r.proposalId)!
+      expect(val('textarea[name="why"]')).toBe('')
+      await reviewProposal(draft.zid, draft.proposalId!, 'insert')
       expect(val('textarea[name="why"]')).toMatch(/analytics team/)
       expect(val('textarea[name="cover"]')).toBe('')
       expect(val('textarea[name="motivation"]')).toBe('')

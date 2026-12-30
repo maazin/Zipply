@@ -8,6 +8,7 @@ import type { ContentToBg, FillContext, FrameInfo, JobContext, PageToBg, PageToC
 import { LockedError } from '@/lib/keys'
 import { getProfile, getResume, getSettings, listResumes, updateSettings } from '@/lib/repo'
 import { clearOldLimitMarks } from '@/lib/usage'
+import { measure, quality } from '@/lib/quality'
 import { db } from '@/lib/db'
 import { session } from '@/lib/store'
 import { tailoringPrompt, redactContacts } from '@/core/ai/prompts'
@@ -242,6 +243,8 @@ async function fillContext(tabId: number | undefined, resumeId: string | null): 
     resume: r ? { id: r.id, name: r.name, mime: r.mime, data: r.data } : null,
     threshold: settings.fillThreshold,
     autoDraft: settings.autoDraft,
+    autoChoose: settings.autoChoose,
+    measureCorrections: Boolean(await quality()),
     aiReady: await aiReady(),
     posting: job?.posting ?? null,
   }
@@ -337,8 +340,13 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
       }
       return result
     }
+    case 'quality:corrected':
+      return tabId == null ? null : measure('corrected')
+    case 'quality:approved':
+      return tabId == null ? null : measure({ approved: msg.ats })
     case 'fill:done': {
       if (tabId == null) return null
+      await measure({ ats: msg.ats, reports: msg.reports }).catch(() => undefined)
       const job = await getJob(tabId)
       const p = msg.posting
       const named = Boolean(p && (p.company || p.title))

@@ -14,6 +14,8 @@ import { Filters } from './sections/Filters'
 import { Writing } from './sections/Writing'
 import { Connections } from './sections/Connections'
 import { Privacy } from './sections/Privacy'
+import { Quality } from './sections/Quality'
+import { Activity, UserRound, BriefcaseBusiness, GraduationCap, Link2, Files, ListChecks, SlidersHorizontal, PencilLine, Plug, ShieldCheck, ChartNoAxesCombined, LayoutList, ArrowUpRight, LockKeyhole } from 'lucide-react'
 import { QuickStart } from './sections/QuickStart'
 import { Status } from './sections/Status'
 
@@ -22,17 +24,18 @@ const Applications = lazy(() => import('./sections/Applications').then(m => ({ d
 export type Update = (fn: (p: Profile) => Profile) => void
 
 const NAV = [
-  ['status', 'Status'],
-  ['basics', 'Basics'],
-  ['experience', 'Experience'],
-  ['education', 'Education'],
-  ['skills', 'Skills and links'],
-  ['resumes', 'Resumes'],
-  ['answers', 'Standard answers'],
-  ['filters', 'Filters'],
-  ['writing', 'Writing samples'],
-  ['connections', 'Connections'],
-  ['privacy', 'Privacy and data'],
+  ['basics', 'Basics', UserRound],
+  ['experience', 'Experience', BriefcaseBusiness],
+  ['education', 'Education', GraduationCap],
+  ['skills', 'Skills and links', Link2],
+  ['resumes', 'Resumes', Files],
+  ['answers', 'Standard answers', ListChecks],
+  ['filters', 'Filters', SlidersHorizontal],
+  ['writing', 'Writing samples', PencilLine],
+  ['status', 'Status', Activity],
+  ['quality', 'Fill quality', ChartNoAxesCombined],
+  ['connections', 'Connections', Plug],
+  ['privacy', 'Privacy and data', ShieldCheck],
 ] as const
 
 export function Section({ id, title, intro, children }: { id: string; title: string; intro?: string; children: React.ReactNode }) {
@@ -99,19 +102,20 @@ export function App() {
   // Highlight the section in view.
   useEffect(() => {
     if (!profile) return
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const top = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
-        if (top) setActive(top.target.id)
-      },
-      { rootMargin: '-10% 0px -70% 0px' },
-    )
-    NAV.forEach(([id]) => {
-      const el = document.getElementById(id)
-      if (el) obs.observe(el)
-    })
-    return () => obs.disconnect()
-  }, [profile, route])
+    const sections = NAV.map(([id]) => document.getElementById(id)).filter((el): el is HTMLElement => !!el)
+    function updateActive() {
+      const current = sections.filter(el => el.getBoundingClientRect().top <= 72).at(-1)
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
+      setActive((atEnd ? sections.at(-1) : current)?.id ?? 'basics')
+    }
+    updateActive()
+    window.addEventListener('scroll', updateActive, { passive: true })
+    window.addEventListener('resize', updateActive)
+    return () => {
+      window.removeEventListener('scroll', updateActive)
+      window.removeEventListener('resize', updateActive)
+    }
+  }, [Boolean(profile), route])
 
   if (locked) return <UnlockScreen onUnlocked={load} />
   if (!profile)
@@ -125,26 +129,34 @@ export function App() {
 
   return (
     <div className="mx-auto flex max-w-6xl gap-10 px-4 py-8 sm:px-8">
-      <nav className="sticky top-8 hidden h-fit w-48 shrink-0 flex-col gap-0.5 md:flex" aria-label="Sections">
-        <div className="mb-4 flex items-center gap-2 px-2 text-base font-semibold">
-          <Logo size={22} />
+      <nav className="glass sticky top-6 hidden h-fit max-h-[calc(100vh-3rem)] w-56 shrink-0 flex-col gap-1 overflow-auto rounded-3xl p-3 md:flex" aria-label="Sections">
+        <div className="mb-2 flex items-center gap-2 p-2 text-lg font-semibold">
+          <Logo size={28} />
           Zipply
         </div>
-        {NAV.map(([id, label]) => (
-          <a key={id} href={`#${id}`} className={cx('rounded-md px-2 py-1.5 text-sm', active === id ? 'bg-surface font-medium text-ink' : 'text-muted hover:text-ink')}>
-            {label}
-          </a>
+        <a href="#applications" className="flex items-center gap-3 rounded-xl px-3 py-2 font-medium text-accent hover:bg-accent/10"><LayoutList size={17} /> Applications <ArrowUpRight className="ml-auto" size={14} /></a>
+        {NAV.map(([id, label, Symbol]) => (
+          <div key={id}>
+            {(id === 'basics' || id === 'status') && <p className="mb-1 mt-3 px-3 text-xs font-semibold text-muted">{id === 'basics' ? 'Profile' : 'Settings'}</p>}
+            <a href={'#' + id} aria-current={active === id ? 'location' : undefined} className={cx('flex items-center gap-3 rounded-xl px-3 py-2 text-sm', active === id ? 'bg-accent/10 font-semibold text-accent' : 'hover:bg-sunken')}>
+              <Symbol size={17} strokeWidth={1.8} /> {label}
+            </a>
+          </div>
         ))}
         <div className="mt-4 px-2 text-xs text-muted" aria-live="polite">
           {saved === 'saving' ? 'Saving…' : saved === 'saved' ? 'All changes saved' : ''}
         </div>
       </nav>
 
-      <main className="flex min-w-0 flex-1 flex-col gap-10">
+      <main className="flex min-w-0 flex-1 flex-col gap-7">
         <header>
-          <a href="#applications" className="float-right rounded-lg bg-sunken px-3 py-2 text-sm font-medium text-accent">Applications →</a>
-          <h1 className="text-2xl font-semibold tracking-tight">Your profile</h1>
-          <p className="mt-1 text-sm text-muted">Your profile is encrypted in this browser. Google and AI connections are optional.</p>
+          <a href="#applications" className="float-right md:hidden rounded-lg bg-sunken px-3 py-2 text-sm font-medium text-accent">Applications →</a>
+          <h1 className="text-[32px] font-bold tracking-tight">Your profile</h1>
+          <p className="flex items-center gap-1.5 text-sm text-muted"><LockKeyhole size={14} /> Encrypted in this browser</p>
+          <select className="mt-4 w-full rounded-xl bg-surface p-3 md:hidden" aria-label="Jump to section" value={active}
+            onChange={e => { location.hash = e.target.value }}>
+            {NAV.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
         </header>
 
         <QuickStart profile={profile} />
@@ -158,6 +170,7 @@ export function App() {
         <Filters profile={profile} update={update} />
         <Writing profile={profile} update={update} />
         <Status />
+        <Quality />
         <Connections />
         <Privacy onChanged={load} />
         <footer className="pb-16 text-xs text-muted md:hidden" aria-live="polite">

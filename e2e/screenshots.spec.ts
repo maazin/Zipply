@@ -48,6 +48,8 @@ test('screenshots', async () => {
   await res.locator('input[placeholder="Tag"]').nth(1).fill('Frontend')
   await opts.waitForTimeout(800)
   await opts.setViewportSize({ width: 1100, height: 760 })
+  await opts.evaluate(() => window.scrollTo(0, 0))
+  await opts.screenshot({ path: join(OUT, 'profile.png') })
   await opts.goto(`chrome-extension://${extId}/src/options/index.html#resumes`)
   await opts.waitForTimeout(1200)
   await opts.locator('#resumes textarea').fill('Data Analyst. Requirements: SQL, Python, Tableau and Excel. Nice to have: dbt. You will build dashboards for operations teams.')
@@ -79,5 +81,39 @@ test('screenshots', async () => {
   await expect(panel.getByText(/filled/).first()).toBeVisible({ timeout: 15_000 })
   await panel.waitForTimeout(800)
   await panel.screenshot({ path: join(OUT, 'panel-filled.png'), fullPage: true })
+  // Fictional records in this disposable profile, never synced.
+  await panel.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('zipply')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const tx = db.transaction('applied', 'readwrite')
+    const samples = [
+      ['Globex', 'Data Analyst', 'Interview'],
+      ['Initech', 'Analytics Engineer', 'Applied'],
+      ['Acme Labs', 'Business Intelligence Analyst', 'Offer'],
+      ['Hooli', 'Product Analyst', 'Assessment'],
+    ]
+    samples.forEach(([company, title, status], i) => {
+      const date = new Date(Date.now() - (i + 1) * 86400000).toISOString().slice(0, 10)
+      tx.objectStore('applied').put({
+        key: 'example-' + i, appId: 'example-' + i, company, companyNorm: company.toLowerCase(),
+        title, status, resumeUsed: 'Data', dateApplied: date, lastStatusChange: date,
+        firstReply: '', jobId: '', url: '', synced: false,
+      })
+    })
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    db.close()
+  })
+  const tracker = await context.newPage()
+  await tracker.setViewportSize({ width: 1100, height: 840 })
+  await tracker.emulateMedia({ colorScheme: 'dark' })
+  await tracker.goto(optionsUrl + '#applications')
+  await expect(tracker.getByRole('button', { name: /Acme Labs/ })).toBeVisible()
+  await tracker.screenshot({ path: join(OUT, 'applications.png') })
   await context.close()
 })

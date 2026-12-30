@@ -200,7 +200,9 @@ export interface FieldReport {
   reason?: string
   /** Grounding warnings for AI drafts. */
   warnings?: string[]
-  /** A question the AI could answer: the panel offers "Ask AI". */
+  /** Opaque frame-local handle. The proposed answer is never put in the report. */
+  proposalId?: string
+  /** The panel offers "Ask AI" for an unanswered question. */
   askAi?: boolean
   canReplace?: boolean
   frameId?: number
@@ -229,7 +231,8 @@ export interface Posting {
   workMode: WorkMode | ''
 }
 
-export type AtsName = 'Workday' | 'iCIMS' | 'Greenhouse' | 'Lever' | 'Ashby' | 'Oracle' | 'SmartRecruiters' | 'Handshake' | 'LinkedIn' | 'Amazon' | 'Other'
+export const PLATFORMS = ['Workday', 'iCIMS', 'Greenhouse', 'Lever', 'Ashby', 'Oracle', 'SmartRecruiters', 'Handshake', 'LinkedIn', 'Amazon', 'Other'] as const
+export type AtsName = typeof PLATFORMS[number]
 
 /** Ghosted: no answer beyond an automatic one, two months on. */
 export type AppStatus = 'Applied' | 'Received' | 'Ghosted' | 'Assessment' | 'Interview' | 'Offer' | 'Rejected'
@@ -255,6 +258,8 @@ export interface JobRecord {
 
 /** Local cache of what's in the sheet, for instant already-applied lookups. */
 export interface AppliedEntry {
+  /** Set only for an automatic email match, until a different status is saved. */
+  beforeGmail?: AppStatus
   key: string
   appId: string
   company: string
@@ -340,6 +345,7 @@ export interface Settings {
   onboarded: boolean
   fillThreshold: number
   autoDraft: boolean
+  autoChoose: boolean
   localAiOnly: boolean
   models: { flash: string; flashLite: string }
   dailyLimits: { flash: number; flashLite: number }

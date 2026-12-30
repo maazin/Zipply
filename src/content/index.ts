@@ -10,9 +10,9 @@ import { canonicalUrl } from '@/core/score/applied'
 import { pickAdapter, type Adapter } from './adapters'
 import { collectFields, findByZid, readValue } from './dom/collect'
 import { flash } from './dom/setValue'
-import { askField, clearReports, fillPage, lastReports, tracked, refreshMissing, watchChanges } from './fill'
+import { reviewProposal, discardProposals, askField, clearReports, fillPage, lastReports, tracked, refreshMissing, watchChanges } from './fill'
 import { genericPosting, mergePosting, postingFromJsonLd } from './posting'
-import { canUndo, undoFill } from './dom/history'
+import { countCorrection, canUndo, undoFill } from './dom/history'
 import { applicationRoot, applyLinks, detectApplication } from './detect'
 import { sanitizeForm } from './capture'
 import { amazonApplications, isAmazonApplications } from './adapters/amazon'
@@ -180,6 +180,16 @@ function main() {
     return ctx
   }
 
+  let measureCorrections = false
+  function watchCorrection(r: FieldReport) {
+    if (!measureCorrections || r.status === 'skipped' || r.missing) return
+    const c = tracked.get(r.zid)?.c
+    const el = c?.el ?? findByZid(r.zid)
+    if (el) countCorrection(c?.members ?? [el], () => {
+      void send({ type: 'quality:corrected' }).catch(() => undefined)
+    })
+  }
+
   let generation = 0
   async function run(resumeId: string | null, automatic: boolean, replace: string[] = []): Promise<FieldReport[]> {
     if (filling) return lastReports
@@ -208,13 +218,19 @@ function main() {
       })
       if (stopped() || (automatic && !reports.length)) return reports
       reports.forEach((r) => r.zid && done.add(r.zid))
+      measureCorrections = Boolean(ctx.measureCorrections)
+      reports.forEach(watchCorrection)
       filledHere = true
       // With the posting, so the job is known even if nothing read it before.
       const p = window === window.top || reports.length ? await getPosting().catch(() => null) : null
       // The next navigation can be a confirmation immediately after Fill.
       // Persist this job before acknowledging the fill to the panel.
-      await send({ type: 'fill:done', reports, auto: automatic, ats: adapter.name, posting: p }).catch(() => undefined)
-      return reports
+      // A fast model can finish while the posting is being read.
+      if (stopped()) return []
+      const byZid = new Map(lastReports.map(r => [r.zid, r]))
+      const latest = reports.map(r => byZid.get(r.zid) ?? r)
+      await send({ type: 'fill:done', reports: latest, auto: automatic, ats: adapter.name, posting: p }).catch(() => undefined)
+      return latest
     } finally {
       filling = false
     }
@@ -314,7 +330,18 @@ function main() {
         }
         case 'capture':
           return { html: sanitizeForm(document, location.href), fields: fieldCount() }
+        case 'proposal': {
+          const pass = generation
+          const result = await reviewProposal(msg.zid, msg.id, msg.action, () => generation !== pass || paused)
+          if ('zid' in result && result.status === 'draft') {
+            watchCorrection(result)
+            await send({ type: 'quality:approved', ats: adapter.name }).catch(() => undefined)
+          }
+          if ('zid' in result) await send({ type: 'report:update', reports: [result] }).catch(() => undefined)
+          return result
+        }
         case 'ask': {
+          if (paused) return { error: 'Paused. Press Fill to resume.' }
           const pass = generation
           const url = location.href
           const r = await askField(msg.zid, document, () => pass !== generation || url !== location.href)
@@ -322,6 +349,8 @@ function main() {
           return r
         }
         case 'stop':
+          discardProposals()
+          void send({ type: 'report:update', reports: lastReports }).catch(() => undefined)
           generation++
           paused = true
           setAuto(null)
@@ -425,7 +454,7 @@ function main() {
     .finally(() => void report())
   // And as the tab closes or goes to the background, in case it changed since.
   const lastLook = () => void report()
-  addEventListener('pagehide', () => { auto = null; generation++ })
+  addEventListener('pagehide', () => { discardProposals(); auto = null; generation++ })
   addEventListener('pagehide', lastLook)
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && lastLook())
 

@@ -1,3 +1,4 @@
+import { FileUp } from 'lucide-react'
 import { useState } from 'react'
 import type { EducationEntry, Profile, WorkEntry } from '@/shared/types'
 import { uid } from '@/shared/defaults'
@@ -181,15 +182,16 @@ export function ResumeDrop({ profile, update }: { profile: Profile; update: Upda
         const f = e.dataTransfer.files[0]
         if (f) handle(f)
       }}
-      className={cx('flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed px-6 py-8 text-center transition-colors', over ? 'border-accent bg-surface' : 'border-line hover:bg-surface')}
+      className={cx('flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-dashed bg-accent/4 px-6 py-5 focus-within:ring-2 focus-within:ring-accent text-center transition-colors', over ? 'border-accent bg-surface' : 'border-accent/35 hover:bg-accent/10')}
     >
       <input type="file" accept={ACCEPT} className="sr-only" onChange={(e) => e.target.files?.[0] && handle(e.target.files[0])} />
       {busy ? (
         <span className="flex items-center gap-2 text-sm text-muted"><Spinner /> {busy}</span>
       ) : (
         <>
-          <span className="text-sm font-medium">Drop your resume here</span>
-          <span className="text-xs text-muted">PDF or Word. Fields fill themselves; you check them before anything is saved.</span>
+          <FileUp className="mb-1 text-accent" size={25} strokeWidth={1.7} />
+          <span className="text-sm font-semibold">Drop your resume here <span className="font-medium text-accent">or choose a file</span></span>
+          <span className="text-xs text-muted">PDF or Word. Review the details before saving.</span>
         </>
       )}
       {error && <span className="text-xs text-bad">{error}</span>}

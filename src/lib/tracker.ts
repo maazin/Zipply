@@ -1,5 +1,6 @@
 import type { AppliedEntry, AppStatus, JobRecord, QueueItem } from '@/shared/types'
 import { todayISO } from '@/shared/text'
+import { measure } from './quality'
 import { db } from './db'
 import { getKey } from './keys'
 import { open, seal } from './crypto'
@@ -45,14 +46,15 @@ export type Application = Awaited<ReturnType<typeof readTracker>>[number]
 export async function editApplication(app: Application, status: AppStatus, notes: string, followUp: string) {
   const { appId, description } = app
   const sealed = await seal(await getKey(), { description, notes, followUp })
-  await db.transaction('rw', db.applied, db.details, db.queue, async () => {
+  await db.transaction('rw', db.applied, db.details, db.queue, db.quality, async () => {
     const current = await db.applied.get(app.key)
     if (!appId || current?.appId !== appId) throw new Error('Application changed. Reopen it and try again.')
     await db.details.put({ appId, ...sealed })
     if (app.status === status || status === current.status) return
     if (current.status !== app.status) throw new Error('Status changed. Reopen this application to review it.')
     const update = { appId, status, firstReply: current.firstReply, lastStatusChange: todayISO() }
-    await db.applied.update(app.key, update)
+    if (current.beforeGmail === status) await measure('reversed')
+    await db.applied.update(app.key, { ...update, beforeGmail: undefined })
     // A lost append response can mean the original row is already in Sheets.
     // Keep the status write separate so a retry still updates that row.
     await db.queue.filter(q => q.op === 'status' && (q.payload as JobRecord).appId === appId).delete()

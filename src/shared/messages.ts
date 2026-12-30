@@ -42,6 +42,8 @@ export interface FillContext {
   resume: { id: string; name: string; mime: string; data: string } | null
   threshold: number
   autoDraft: boolean
+  autoChoose?: boolean
+  measureCorrections?: boolean
   aiReady: boolean
   posting: Posting | null
 }
@@ -66,7 +68,16 @@ export interface LogResult {
   error?: string
 }
 
+export interface Proposal {
+  text: string
+  model: string
+  choice: boolean
+  grounding?: 'checked' | 'unavailable'
+  warnings: string[]
+}
+
 export interface AiText {
+  grounding?: 'checked' | 'unavailable'
   text: string
   warnings: string[]
   model: string
@@ -81,6 +92,8 @@ export type ContentToBg =
   /** A multiple-choice question: which option you'd pick (-1 when unsure). */
   | { type: 'ai:choose'; question: string; options: string[] }
   | { type: 'submit:confirmed'; ats: AtsName; url: string; posting: Posting | null }
+  | { type: 'quality:corrected' }
+  | { type: 'quality:approved'; ats: AtsName }
   | { type: 'fill:done'; reports: FieldReport[]; auto: boolean; ats: AtsName; posting: Posting | null }
   | { type: 'score:posting'; posting: Posting }
   /** Field states changed after a fill (you edited something); not a fill. */
@@ -131,6 +144,7 @@ export type PageToContent =
   | { type: 'focus'; zid: string }
   | { type: 'stop' }
   /** "Ask AI" on one question in the panel. */
+  | { type: 'proposal'; zid: string; id: string; action: 'read' | 'insert' | 'dismiss' }
   | { type: 'ask'; zid: string }
   | { type: 'capture' }
 
