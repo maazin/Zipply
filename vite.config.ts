@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { crx } from '@crxjs/vite-plugin'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import manifest from './manifest.config'
 
@@ -17,6 +18,7 @@ export default defineConfig({
     {
       name: 'zipply-build-id',
       generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'THIRD_PARTY_NOTICES.md', source: readFileSync(new URL('./THIRD_PARTY_NOTICES.md', import.meta.url), 'utf8') })
         this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify({ build: BUILD }) })
       },
     },

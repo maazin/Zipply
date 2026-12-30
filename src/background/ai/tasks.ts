@@ -7,7 +7,6 @@ import {
   emailClassifyPrompt,
   fieldMapPrompt,
   groundingPrompt,
-  tailoringPrompt,
   type MapField,
 } from '@/core/ai/prompts'
 import { revisionPrompt, styleIssues, tidy } from '@/core/ai/style'
@@ -65,9 +64,7 @@ export async function chooseOption(question: string, options: string[], posting:
   return { index: Number.isInteger(i) && i >= 0 && i < options.length ? i : -1, model: r.model }
 }
 
-export async function tailoringTips(posting: Posting, bullets: string, missing: string[]): Promise<AiText | null> {
-  if (!missing.length) return null
-  const { system, prompt } = tailoringPrompt(posting, bullets, missing)
+export async function tailoringTips(system: string, prompt: string): Promise<AiText | null> {
   const r = await runAi('write', system, prompt)
   return r ? { text: await polish(r.text, 90, { bullets: true }), warnings: [], model: r.model } : null
 }

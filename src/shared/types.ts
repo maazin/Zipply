@@ -54,6 +54,7 @@ export type EmploymentType = 'full-time' | 'part-time' | 'contract' | 'internshi
 export type WorkMode = 'remote' | 'hybrid' | 'onsite'
 
 export interface StandardAnswers {
+  authorizationCountry: string
   workAuthorized: YesNo
   needsSponsorship: YesNo
   willingToRelocate: YesNo
@@ -200,6 +201,7 @@ export interface FieldReport {
   warnings?: string[]
   /** A question the AI could answer: the panel offers "Ask AI". */
   askAi?: boolean
+  canReplace?: boolean
   frameId?: number
 }
 
@@ -332,6 +334,7 @@ export interface Settings {
   onboarded: boolean
   fillThreshold: number
   autoDraft: boolean
+  localAiOnly: boolean
   models: { flash: string; flashLite: string }
   dailyLimits: { flash: number; flashLite: number }
   /** Off by default: unclear emails never go to the cloud. */

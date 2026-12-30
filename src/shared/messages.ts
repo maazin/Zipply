@@ -46,6 +46,10 @@ export interface FillContext {
 }
 
 export interface ScanResult {
+  url: string
+  application: boolean
+  targets: string[]
+  canUndo: boolean
   ats: AtsName
   fields: number
   confirmation: boolean
@@ -95,10 +99,10 @@ export type PageToBg =
   | { type: 'tab:state'; tabId: number }
   | { type: 'job:set'; tabId: number; job: JobContext }
   | { type: 'log:manual'; tabId: number }
-  | { type: 'ai:tips'; tabId: number }
+  | { type: 'ai:tips'; tabId: number; approved?: string }
   | { type: 'google:connect' }
   | { type: 'sheet:create' }
-  | { type: 'auto:arm'; tabId: number; resumeId: string | null }
+  | { type: 'auto:arm'; tabId: number; resumeId: string | null; url: string; targets: string[] }
   /** Pause: stop the fill under way in this tab, and don't fill its next steps. */
   | { type: 'auto:stop'; tabId: number }
   | { type: 'sheet:check' }
@@ -119,7 +123,9 @@ export type PageToBg =
 // Panel → content script
 export type PageToContent =
   | { type: 'scan' }
-  | { type: 'fill'; resumeId: string | null }
+  | { type: 'fill'; resumeId: string | null; url?: string; replace?: string[] }
+  | { type: 'armed' }
+  | { type: 'undo' }
   | { type: 'focus'; zid: string }
   | { type: 'stop' }
   /** "Ask AI" on one question in the panel. */

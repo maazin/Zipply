@@ -69,9 +69,11 @@ test.afterAll(async () => {
 })
 
 test('Profile page renders and imports a profile', async () => {
-  const page = await context.newPage()
+  // Installation opens Profile itself. Reuse it instead of racing that navigation.
+  const optionsUrl = `chrome-extension://${extId}/src/options/index.html`
+  await expect.poll(() => context.pages().some(p => p.url() === optionsUrl)).toBe(true)
+  const page = context.pages().find(p => p.url() === optionsUrl)!
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  await page.goto(`chrome-extension://${extId}/src/options/index.html`)
   await expect(page.getByRole('heading', { name: 'Your profile' })).toBeVisible()
   await expect(page.getByText('Drop your resume here')).toBeVisible()
 
@@ -88,7 +90,7 @@ test('Profile page renders and imports a profile', async () => {
         work: [{ id: 'w1', title: 'Data Analyst Intern', company: 'Acme Corp', location: 'Tampa, FL', start: '2025-05', end: '2025-08', current: false, description: 'SQL, Tableau' }],
         education: [],
         skills: ['Python', 'SQL'],
-        answers: { workAuthorized: 'Yes', needsSponsorship: 'No' },
+        answers: { authorizationCountry: 'US', workAuthorized: 'Yes', needsSponsorship: 'No' },
       },
       resumes: [],
     }),
@@ -665,7 +667,7 @@ test('Keeps the LinkedIn job when Apply goes to the company form', async () => {
   await page.close()
 })
 
-test('Auto-fill carries on after Apply moves to another site', async () => {
+test('An active fill cannot follow a tab to another employer or a checkout', async () => {
   const page = await context.newPage()
   await page.goto('https://www.hooli.com/careers/apply')
   await page.waitForTimeout(1200)
@@ -674,10 +676,25 @@ test('Auto-fill carries on after Apply moves to another site', async () => {
     await chrome.tabs.sendMessage(tab.id!, { type: 'fill', resumeId: null }, { frameId: 0 })
   })
   await expect(page.locator('input[name="applicant_given"]')).toHaveValue('Ada')
-  // Next step on a different site, same tab: fills without pressing Fill again.
+  const popup = await Promise.all([context.waitForEvent('page'), page.evaluate(() => { window.open('https://careers.initech.com/jobs/43') })]).then(([p]) => p)
+  await popup.waitForLoadState()
+  await page.goto('https://shop.example.com/checkout')
+  await page.waitForTimeout(2500)
+  await expect(page.locator('input[name="name"]')).toHaveValue('')
+  await expect(page.locator('input[type=email]')).toHaveValue('')
+  await expect(popup.locator('input[name="contact"]')).toHaveValue('')
+  await popup.close()
+  // A genuine job form still needs fresh consent if the application changed.
+  await page.goto('https://www.hooli.com/careers/apply')
+  await page.waitForTimeout(1200)
+  await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ url: 'https://www.hooli.com/*' })
+    await chrome.tabs.sendMessage(tab.id!, { type: 'fill', resumeId: null }, { frameId: 0 })
+  })
   await page.goto('https://careers.initech.com/jobs/43')
-  await expect(page.locator('input[name="applicant_given"]')).toHaveValue('Ada', { timeout: 10_000 })
-  await expect(page.locator('input[name="contact"]')).toHaveValue('ada@example.com')
+  await page.waitForTimeout(2500)
+  await expect(page.locator('input[name="applicant_given"]')).toHaveValue('')
+  await expect(page.locator('input[name="contact"]')).toHaveValue('')
   // A tab you open separately (not from the filled one) stays untouched.
   const [other] = await Promise.all([
     context.waitForEvent('page'),
@@ -705,8 +722,13 @@ test('"Fill the application when it opens" on a posting page fills the form afte
   await page.waitForURL('https://apply.hooli-talent.net/form')
   await expect(page.locator('input[name="applicant_given"]')).toHaveValue('Ada', { timeout: 10_000 })
 
-  // Or a new tab, right after.
+  // A second handoff requires a fresh click, even in a new tab.
   await page.goto('https://jobs.hooli.xyz/analytics-engineer')
+  const nextPanel = await context.newPage()
+  await nextPanel.goto(`chrome-extension://${extId}/src/sidepanel/index.html?tabId=${tabId}`)
+  await nextPanel.getByRole('button', { name: 'Fill the application when it opens' }).click()
+  await expect(nextPanel.getByRole('button', { name: 'Will fill the application' })).toBeDisabled()
+  await nextPanel.close()
   const [popup] = await Promise.all([context.waitForEvent('page'), page.click('#apply-new')])
   await expect(popup.locator('input[name="applicant_given"]')).toHaveValue('Ada', { timeout: 10_000 })
   await popup.close()
@@ -1009,6 +1031,37 @@ test('Fills a SmartRecruiters form whose fields are inside web components', asyn
   await page.close()
   await context.unroute('https://jobs.smartrecruiters.com/**')
   await context.unroute('https://api.smartrecruiters.com/**')
+})
+
+test('Refill preserves edits and Undo changes only untouched answers on this page', async () => {
+  const page = await context.newPage()
+  const panel = await context.newPage()
+  try {
+    await page.goto('https://boards.greenhouse.io/globex/jobs/998877')
+    const id = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'https://boards.greenhouse.io/*' }))[0].id!)
+    await panel.goto(`chrome-extension://${extId}/src/sidepanel/index.html?tabId=${id}`)
+    const fill = panel.getByRole('button', { name: 'Fill this page' })
+    await fill.click()
+    const undo = panel.getByRole('button', { name: 'Undo last fill' })
+    await expect(undo).toBeEnabled({ timeout: 15_000 })
+    await expect(page.locator('#phone')).toHaveValue('(813) 555-0100')
+    await page.fill('#phone', '8135550187')
+    await page.fill('#email', '')
+    await fill.click()
+    await expect(undo).toBeEnabled()
+    await expect(page.locator('#phone')).toHaveValue('8135550187')
+    await expect(page.locator('#email')).toHaveValue('')
+    await undo.click()
+    await expect(page.locator('#first_name')).toHaveValue('')
+    await expect(page.locator('#phone')).toHaveValue('8135550187')
+    await expect(page.locator('#q3')).toHaveValue('')
+    await expect(page.locator('#resume')).toHaveValue('')
+    await page.waitForTimeout(1700)
+    await expect(page.locator('#first_name')).toHaveValue('')
+  } finally {
+    await panel.close()
+    await page.close()
+  }
 })
 
 test('No console errors on extension pages', () => {

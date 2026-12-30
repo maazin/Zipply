@@ -1,4 +1,5 @@
 import type { EmploymentType, Profile, StandardAnswers as SA, WorkMode, YesNo } from '@/shared/types'
+import { countryOptions } from '@/core/matching/eligibility'
 import { DECLINE } from '@/shared/defaults'
 import { Field, Input, Select } from '@/ui/kit'
 import { Section, type Update } from '../App'
@@ -33,7 +34,13 @@ export function StandardAnswers({ profile, update }: { profile: Profile; update:
       intro="Work authorization, sponsorship, salary and EEO answers are never guessed. If one isn't set, that field stays empty and is flagged for you."
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Authorized to work in the country of the job?"><YesNoSelect value={a.workAuthorized} onChange={(v) => set('workAuthorized', v)} /></Field>
+        <Field label="Country for work authorization and sponsorship" hint="These answers are only used when the application identifies this country.">
+          <Select value={a.authorizationCountry} onChange={(e) => set('authorizationCountry', e.target.value)}>
+            <option value="">Not set (answer manually)</option>
+            {countryOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </Select>
+        </Field>
+        <Field label="Authorized to work in this country?"><YesNoSelect value={a.workAuthorized} onChange={(v) => set('workAuthorized', v)} /></Field>
         <Field label="Need visa sponsorship now or later?"><YesNoSelect value={a.needsSponsorship} onChange={(v) => set('needsSponsorship', v)} /></Field>
         <Field label="Willing to relocate?"><YesNoSelect value={a.willingToRelocate} onChange={(v) => set('willingToRelocate', v)} /></Field>
         <Field label="Active security clearance?" hint="“No” makes clearance and polygraph jobs a Skip."><YesNoSelect value={a.hasSecurityClearance} onChange={(v) => set('hasSecurityClearance', v)} /></Field>

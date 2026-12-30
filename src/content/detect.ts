@@ -62,3 +62,30 @@ export function detectApplication(doc: Document = document, url: URL = new URL(l
 
   return { isApplication: score >= 4, score, fields }
 }
+
+/** Only arm visible, direct HTTPS Apply links, never a wildcard for the next tab. */
+export function applyLinks(doc: Document): string[] {
+  const links = Array.from(doc.querySelectorAll<HTMLAnchorElement>('a[href]')).filter(a =>
+    a.protocol === 'https:' && a.getClientRects().length &&
+    /^apply(?: now| for (?:this )?(?:job|role|position)| in (?:a )?new tab)?$/i.test((a.textContent || a.ariaLabel || '').trim()))
+  const targets = [...new Set(links.map(a => a.href))]
+  // Multiple distinct postings should be opened and filled individually.
+  return targets.length <= 2 && new Set(links.map(a => a.host)).size === 1 ? targets : []
+}
+
+/** Automatic passes need fresh form evidence. An ATS host, page title or
+ * previous fill does not make a checkout or a newsletter an application. */
+export function applicationRoot(doc: Document): ParentNode | null {
+  const roots: ParentNode[] = doc.forms.length ? Array.from(doc.forms) : [doc]
+  const matches = roots.filter(root => {
+    const inputs = queryDeep(root, CONTROLS)
+    if (inputs.length < 2 || inputs.some(el => el.matches('[type=password], [autocomplete^="cc-"]'))) return false
+    const attrs = inputs.map(attrText).join(' ')
+    const labels = queryDeep(root, 'label, legend').map(el => el.textContent).join(' ')
+    const evidence = attrs + ' ' + labels
+    return /\b(resume|résumé|cv|cover letter|work authori[sz]ation|sponsorship|years of experience|desired salary)\b/i.test(evidence) ||
+      Boolean(root.querySelector('[data-automation-id="applyFlowPage"], [data-automation-id="workExperienceSection"], [data-automation-id="educationSection"]')) ||
+      /\b(submit application|apply for (this )?job|work experience|employment history)\b/i.test(labels + ' ' + Array.from(root.querySelectorAll('button,h2,h3')).map(el => el.textContent).join(' '))
+  })
+  return matches.length === 1 ? matches[0] : null
+}

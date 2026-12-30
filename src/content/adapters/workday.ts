@@ -6,6 +6,7 @@ import type { ProfileKey } from '@/shared/profileKeys'
 import type { Adapter, RepeatResult } from './types'
 import { genericConfirmation, mapBy, markerConfirmation } from './types'
 import { collectFields, labelFor, type Collected } from '../dom/collect'
+import { edited, FillHistory } from '../dom/history'
 import { humanPause, setChecked, setCombobox, setText, sleep } from '../dom/setValue'
 import { fetchPosting, textAt } from '../posting'
 
@@ -70,7 +71,7 @@ const EDU_SUBS: [RegExp, Sub][] = [
   [/gpa|overall result|grade average/i, 'gpa'],
 ]
 
-function findSection(doc: Document, automationId: string, heading: RegExp): HTMLElement | null {
+function findSection(doc: ParentNode, automationId: string, heading: RegExp): HTMLElement | null {
   const byId = doc.querySelector<HTMLElement>(`[data-automation-id="${automationId}"]`)
   if (byId) return byId
   for (const h of Array.from(doc.querySelectorAll<HTMLElement>('h2, h3, h4, legend, [role="heading"]'))) {
@@ -99,9 +100,10 @@ function blocks(section: HTMLElement, anchor: RegExp): HTMLElement[] {
   })
 }
 
-async function ensureBlocks(section: HTMLElement, anchor: RegExp, want: number): Promise<HTMLElement[]> {
+async function ensureBlocks(section: HTMLElement, anchor: RegExp, want: number, history: FillHistory): Promise<HTMLElement[]> {
   let have = blocks(section, anchor)
   for (let tries = 0; have.length < want && tries < want + 1; tries++) {
+    if (history.stopped() || history.replace.size) break
     const btn = addButton(section)
     if (!btn) break
     btn.click()
@@ -116,7 +118,7 @@ function month(ym: string): string {
 }
 
 /** Workday dates are separate month/year inputs inside a "From"/"To" group. */
-async function fillDate(block: HTMLElement, which: 'start' | 'end', ym: string): Promise<boolean> {
+async function fillDate(block: HTMLElement, which: 'start' | 'end', ym: string, history: FillHistory): Promise<boolean> {
   if (!ym) return false
   const groups = Array.from(block.querySelectorAll<HTMLElement>(`[data-automation-id="formField-${which}Date"], [data-automation-id*="${which}Date" i], [role="group"]`)).filter((g) =>
     which === 'start' ? /start|from|first year/i.test(aid(g) + ' ' + (g.getAttribute('aria-label') ?? '') + ' ' + labelFor(g)) : /end|to\b|last year|graduat/i.test(aid(g) + ' ' + (g.getAttribute('aria-label') ?? '') + ' ' + labelFor(g)),
@@ -126,15 +128,15 @@ async function fillDate(block: HTMLElement, which: 'start' | 'end', ym: string):
     const y = g.querySelector<HTMLInputElement>('[data-automation-id="dateSectionYear-input"], input[aria-label*="Year" i]')
     if (y) {
       if (m && month(ym)) {
-        setText(m, month(ym))
+        history.date(m, month(ym))
         await humanPause()
       }
-      setText(y, ym.slice(0, 4))
+      history.date(y, ym.slice(0, 4))
       return true
     }
     const single = g.querySelector<HTMLInputElement>('input')
     if (single) {
-      setText(single, month(ym) ? `${month(ym)}/${ym.slice(0, 4)}` : ym.slice(0, 4))
+      history.date(single, month(ym) ? `${month(ym)}/${ym.slice(0, 4)}` : ym.slice(0, 4))
       return true
     }
   }
@@ -149,6 +151,7 @@ async function fillBlock(
   prefix: string,
   reports: FieldReport[],
   handled: Set<string>,
+  history: FillHistory,
 ) {
   for (const c of collectFields(block)) {
     const label = c.desc.label || c.desc.ariaLabel
@@ -158,6 +161,12 @@ async function fillBlock(
     if (!sub) continue
     const v = values[sub]
     const report: FieldReport = { zid: c.desc.zid, label: `${prefix}: ${label}`, status: 'skipped', source: 'adapter', required: c.desc.required, missing: false }
+    if (history.replace.size && !history.replace.has(c.desc.zid)) continue
+    if (history.keep(c)) {
+      reports.push({ ...report, reason: 'Kept existing answer', canReplace: true })
+      continue
+    }
+    const record = history.capture(c.members ?? [c.el])
     if (sub === 'current') {
       if (c.desc.kind === 'checkbox') {
         setChecked(c.el as HTMLInputElement, Boolean(v))
@@ -165,7 +174,7 @@ async function fillBlock(
       }
     } else if (typeof v === 'string' && v) {
       if (c.desc.kind === 'combobox') {
-        const chosen = await setCombobox(c.el as HTMLElement, v)
+        const chosen = await setCombobox(c.el as HTMLElement, v, { stopped: () => history.stopped() || (!history.replace.has(c.desc.zid) && edited(c.el)) })
         report.status = chosen ? 'low' : 'skipped'
         if (!chosen) report.reason = `No option matches "${v}"`
       } else if (c.desc.kind !== 'file') {
@@ -173,17 +182,19 @@ async function fillBlock(
         report.status = 'filled'
       }
     } else report.reason = 'Empty in your profile'
+    record()
     reports.push(report)
     await humanPause()
   }
+  if (history.replace.size) return
   for (const which of ['start', 'end'] as const) {
     if (which === 'end' && values.current) continue
-    const ok = await fillDate(block, which, dates[which])
+    const ok = await fillDate(block, which, dates[which], history)
     if (dates[which]) reports.push({ zid: '', label: `${prefix}: ${which === 'start' ? 'From' : 'To'}`, status: ok ? 'filled' : 'skipped', source: 'adapter', required: false, missing: false, reason: ok ? undefined : 'Date field not found' })
   }
 }
 
-async function fillRepeating(profile: Profile, doc: Document, skip: Set<string> = new Set()): Promise<RepeatResult> {
+async function fillRepeating(profile: Profile, doc: ParentNode, skip: Set<string> = new Set(), history = new FillHistory()): Promise<RepeatResult> {
   const reports: FieldReport[] = []
   const handled = new Set<string>()
   const excludeKeys: ProfileKey[] = []
@@ -195,10 +206,10 @@ async function fillRepeating(profile: Profile, doc: Document, skip: Set<string> 
   if (work && profile.work.length && !filledBefore(work)) {
     excludeKeys.push('currentCompany', 'currentTitle')
     const list: WorkEntry[] = profile.work.slice(0, 6)
-    const bs = await ensureBlocks(work, /job title|jobTitle/i, list.length)
+    const bs = await ensureBlocks(work, /job title|jobTitle/i, list.length, history)
     for (let i = 0; i < bs.length; i++) {
       const w = list[i]
-      await fillBlock(bs[i], WORK_SUBS, { title: w.title, company: w.company, location: w.location, current: w.current, description: w.description }, { start: w.start, end: w.end }, `Work ${i + 1}`, reports, handled)
+      await fillBlock(bs[i], WORK_SUBS, { title: w.title, company: w.company, location: w.location, current: w.current, description: w.description }, { start: w.start, end: w.end }, `Work ${i + 1}`, reports, handled, history)
     }
   }
 
@@ -206,10 +217,10 @@ async function fillRepeating(profile: Profile, doc: Document, skip: Set<string> 
   if (edu && profile.education.length && !filledBefore(edu)) {
     excludeKeys.push('school', 'degree', 'major', 'gradYear', 'gpa')
     const list: EducationEntry[] = profile.education.slice(0, 4)
-    const bs = await ensureBlocks(edu, /school|university|institution/i, list.length)
+    const bs = await ensureBlocks(edu, /school|university|institution/i, list.length, history)
     for (let i = 0; i < bs.length; i++) {
       const e = list[i]
-      await fillBlock(bs[i], EDU_SUBS, { school: e.school, degree: e.degree, major: e.major, gpa: e.gpa }, { start: e.start, end: e.end }, `Education ${i + 1}`, reports, handled)
+      await fillBlock(bs[i], EDU_SUBS, { school: e.school, degree: e.degree, major: e.major, gpa: e.gpa }, { start: e.start, end: e.end }, `Education ${i + 1}`, reports, handled, history)
     }
   }
   return { reports, handled, excludeKeys }

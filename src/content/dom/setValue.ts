@@ -112,7 +112,7 @@ async function waitFor<T>(fn: () => T | null | undefined, timeout = 1500, step =
  * pick the closest option, and type to search only when the list hasn't got it.
  * Returns the chosen label.
  */
-export async function setCombobox(el: HTMLElement, value: string, opts: { boolean?: boolean } = {}): Promise<string | null> {
+export async function setCombobox(el: HTMLElement, value: string, opts: { boolean?: boolean; stopped?: () => boolean } = {}): Promise<string | null> {
   const doc = el.ownerDocument
   const input = el instanceof HTMLInputElement ? el : el.querySelector<HTMLInputElement>('input')
   const target = input ?? el
@@ -139,12 +139,14 @@ export async function setCombobox(el: HTMLElement, value: string, opts: { boolea
     const o = listed()
     return o && choose(o)
   }, input ? 700 : 1500)
+  if (opts.stopped?.()) return null
   if (!choice && input) {
     // Lists that only show what matches your typing (schools, cities).
     type(value)
     const options = await waitFor(listed)
     choice = options && choose(options)
   }
+  if (opts.stopped?.()) return null
   if (!choice) {
     // Leave nothing half-typed behind: forms flag it as an invalid entry.
     type('')

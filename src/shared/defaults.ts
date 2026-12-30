@@ -33,6 +33,7 @@ export function emptyProfile(): Profile {
     education: [],
     skills: [],
     answers: {
+      authorizationCountry: '',
       workAuthorized: '',
       needsSponsorship: '',
       willingToRelocate: '',
@@ -73,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
   fillThreshold: 0.75,
   autoDraft: true,
+  localAiOnly: false,
   models: { flash: 'gemini-flash-latest', flashLite: 'gemini-flash-lite-latest' },
   dailyLimits: { flash: 250, flashLite: 1000 },
   cloudEmailFallback: false,

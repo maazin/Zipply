@@ -1,3 +1,4 @@
+import type { FillHistory } from '../dom/history'
 import type { AtsName, FieldReport, Posting, Profile } from '@/shared/types'
 import type { ProfileKey } from '@/shared/profileKeys'
 import { queryDeep, type Collected } from '../dom/collect'
@@ -24,7 +25,7 @@ export interface Adapter {
   isConfirmation(doc: Document, url: URL): boolean
   /** Repeating sections such as Workday work history. */
   /** `skip`: fields already filled on an earlier pass, left as you edited them. */
-  fillRepeating?(profile: Profile, doc: Document, skip?: Set<string>): Promise<RepeatResult>
+  fillRepeating?(profile: Profile, doc: ParentNode, skip?: Set<string>, history?: FillHistory): Promise<RepeatResult>
 }
 
 const CONFIRM_TEXT =

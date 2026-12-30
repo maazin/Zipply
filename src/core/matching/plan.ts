@@ -1,6 +1,7 @@
 import type { FieldDescriptor, FillSource, Profile } from '@/shared/types'
 import { KEY_DEF, KEY_DEFS, valueFor, type ProfileKey } from '@/shared/profileKeys'
 import { findBadWord, normalizeLabel } from '@/shared/text'
+import { applicationCountry, eligibilityAnswer, eligibilityField, eligibilityKey } from './eligibility'
 import { hungarian } from './hungarian'
 import { pickOption } from './options'
 import { scoreField } from './scorer'
@@ -34,6 +35,7 @@ export interface PlanItem {
 
 export interface PlanOptions {
   threshold: number
+  location?: string
   /** Adapter-provided mappings, trusted as-is. */
   explicit?: Map<string, ProfileKey>
   /** Keys the matcher should not assign (e.g. handled by repeating sections). */
@@ -53,6 +55,9 @@ export function resolveValue(
 ): PlanItem {
   const def = KEY_DEF[key]
   const base = { zid: f.zid, key, confidence, source }
+  if (eligibilityKey(key) || eligibilityField(f)) {
+    return { ...base, action: 'skip', status: 'skipped', reason: 'Check work eligibility yourself' }
+  }
   if (key === 'resume' || (key === 'coverLetter' && f.kind === 'file')) {
     return { ...base, action: 'fill', status: 'filled', value: key }
   }
@@ -114,7 +119,19 @@ export function planFields(fields: FieldDescriptor[], profile: Profile, opts: Pl
   const plans = new Map<string, PlanItem>()
   const used = new Set<ProfileKey>(opts.excludeKeys ?? [])
 
+  const country = applicationCountry(fields, opts.location)
   for (const f of fields) {
+    if (eligibilityField(f) || eligibilityKey(explicit.get(f.zid))) {
+      const answer = eligibilityAnswer(f, profile, country)
+      const base = { zid: f.zid, confidence: 0, source: 'rules' as const }
+      if ('reason' in answer) plans.set(f.zid, { ...base, status: 'skipped', action: 'skip', reason: answer.reason })
+      else plans.set(f.zid, {
+        ...base, ...answer, action: 'fill', status: 'low', confidence: 1,
+        optionIndex: f.options.findIndex(o => o.toLowerCase() === answer.value.toLowerCase()),
+        reason: 'Check this answer (' + country + '): ' + answer.value,
+      })
+      continue
+    }
     if (plans.has(f.zid)) continue
     const key = explicit.get(f.zid)
     if (!key) continue
@@ -123,7 +140,7 @@ export function planFields(fields: FieldDescriptor[], profile: Profile, opts: Pl
   }
 
   const rest = fields.filter((f) => !plans.has(f.zid))
-  const keys = KEY_DEFS.map((d) => d.key).filter((k) => !used.has(k))
+  const keys = KEY_DEFS.map((d) => d.key).filter((k) => !used.has(k) && !eligibilityKey(k))
   const scores = rest.map((f) => {
     const m = new Map<ProfileKey, number>()
     for (const s of scoreField(f)) m.set(s.key, s.score)

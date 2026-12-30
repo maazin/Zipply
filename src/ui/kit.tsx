@@ -130,12 +130,13 @@ export function Field({ label, hint, children, className }: { label: string; hin
   )
 }
 
-export function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
+export function Toggle({ checked, onChange, label, hint, disabled }: { disabled?: boolean; checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
     <label className="flex cursor-pointer items-start gap-3">
       <button
         type="button"
         role="switch"
+        disabled={disabled}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={cx('relative mt-0.5 h-5 w-9 shrink-0 rounded-full border border-line transition-colors', checked ? 'bg-accent' : 'bg-sunken')}

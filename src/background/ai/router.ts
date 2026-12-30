@@ -1,7 +1,8 @@
 // One router makes every AI call and keeps a daily count per model. Writing goes
 // Flash → Flash-Lite → Nano → you; a model that's only busy gets one more try
 // first. It never retries into a paid tier (there is none).
-import { getGeminiKey, getSettings } from '@/lib/repo'
+import { redactContacts } from '@/core/ai/redact'
+import { getGeminiKey, getSettings, getProfile } from '@/lib/repo'
 import { nanoPrompt, nanoStatus, type NanoStatus } from '@/lib/nano'
 import { bumpUsage as bump, isSpent, markSpent, usageCount } from '@/lib/usage'
 import { logError } from '@/lib/errlog'
@@ -87,6 +88,7 @@ async function generate(req: Parameters<typeof geminiGenerate>[0]): Promise<stri
   } catch (e) {
     if (!isBusy(e)) throw e
     await new Promise((r) => setTimeout(r, BUSY_RETRY_MS))
+    if ((await getSettings()).localAiOnly) throw new Error('Cloud AI disabled')
     return geminiGenerate(req)
   }
 }
@@ -97,7 +99,11 @@ async function generate(req: Parameters<typeof geminiGenerate>[0]): Promise<stri
  */
 export async function runAi(job: Job, system: string, prompt: string, schema?: object, accept: (text: string) => boolean = () => true): Promise<AiResult | null> {
   const s = await getSettings()
-  const apiKey = CHAINS[job].some((t) => t !== 'nano') ? await getGeminiKey().catch(() => '') : ''
+  const apiKey = !s.localAiOnly && CHAINS[job].some((t) => t !== 'nano') ? await getGeminiKey().catch(() => '') : ''
+  // Prepare once for every cloud tier and retry. If the vault is locked,
+  // never fall back to sending the original payload.
+  const profile = apiKey ? await getProfile().catch(() => null) : null
+  const cloud = profile ? { system: redactContacts(system, profile), prompt: redactContacts(prompt, profile) } : null
   for (let round = 0; round < 2; round++) {
     let soonest = Infinity
     for (const tier of CHAINS[job]) {
@@ -110,7 +116,7 @@ export async function runAi(job: Job, system: string, prompt: string, schema?: o
           }
           continue
         }
-        if (!apiKey) continue
+        if (!apiKey || !cloud || (await getSettings()).localAiOnly) continue
         const model = s.models[tier]
         if ((await isSpent(model)) || (await usageCount(model)) >= s.dailyLimits[tier]) continue
         const until = resting.get(model) ?? 0
@@ -119,7 +125,7 @@ export async function runAi(job: Job, system: string, prompt: string, schema?: o
           continue
         }
         await bump(model)
-        const text = await generate({ apiKey, model, system, prompt, schema, temperature: job === 'write' ? 0.75 : 0.1 })
+        const text = await generate({ apiKey, model, ...cloud, schema, temperature: job === 'write' ? 0.75 : 0.1 })
         if (!accept(text)) continue
         return { text, model }
       } catch (e) {
@@ -162,7 +168,7 @@ export async function runAiJson<T>(job: Job, system: string, prompt: string, sch
 let nanoChecked: { at: number; ok: boolean } | null = null
 
 export async function aiReady(): Promise<boolean> {
-  const key = await getGeminiKey().catch(() => '')
+  const key = !(await getSettings()).localAiOnly && await getGeminiKey().catch(() => '')
   if (key) return true
   if (nanoChecked && Date.now() - nanoChecked.at < 600_000) return nanoChecked.ok
   const ok = (await nanoAvailability()) === 'available'

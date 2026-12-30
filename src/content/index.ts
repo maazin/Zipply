@@ -10,9 +10,10 @@ import { canonicalUrl } from '@/core/score/applied'
 import { pickAdapter, type Adapter } from './adapters'
 import { collectFields, findByZid } from './dom/collect'
 import { flash } from './dom/setValue'
-import { askField, fillPage, lastReports, refreshMissing, watchChanges } from './fill'
+import { askField, clearReports, fillPage, lastReports, refreshMissing, watchChanges } from './fill'
 import { genericPosting, mergePosting, postingFromJsonLd } from './posting'
-import { detectApplication } from './detect'
+import { canUndo, undoFill } from './dom/history'
+import { applicationRoot, applyLinks, detectApplication } from './detect'
 import { sanitizeForm } from './capture'
 import { amazonApplications, isAmazonApplications } from './adapters/amazon'
 import { showApplied, showSideTab, watchSideTab } from './sideTab'
@@ -48,16 +49,16 @@ const orphaned = () => {
   }
 }
 
-/** Auto-fill after you press Fill. Kept per tab by the service worker, so it
- * survives "Apply" taking you to another site. */
-let auto: { resumeId: string | null } | null = null
+type Auto = { resumeId: string | null; url: string; at: number }
+let auto: Auto | null = null
 
-function autoFill(): { resumeId: string | null } | null {
+function autoFill() {
+  if (auto && (location.href !== auto.url || Date.now() - auto.at >= 60 * 60_000)) setAuto(null)
   return auto
 }
 
 function setAuto(next: { resumeId: string | null } | null) {
-  auto = next
+  auto = next && { ...next, url: location.href, at: Date.now() }
   send(next ? { type: 'auto:set', resumeId: next.resumeId } : { type: 'auto:clear' }).catch(() => undefined)
 }
 
@@ -78,7 +79,7 @@ function main() {
   let reported = false
 
   function checkActive(): boolean {
-    if (!active) active = Boolean(autoFill()) || detectApplication(document, new URL(location.href)).isApplication
+    if (!active) active = detectApplication(document, new URL(location.href)).isApplication
     return active
   }
 
@@ -179,21 +180,40 @@ function main() {
     return ctx
   }
 
-  async function run(resumeId: string | null, auto: boolean): Promise<FieldReport[]> {
+  let generation = 0
+  async function run(resumeId: string | null, automatic: boolean, replace: string[] = []): Promise<FieldReport[]> {
     if (filling) return lastReports
+    const root = applicationRoot(document)
+    if (automatic && (!root || !autoFill())) return []
+    const address = location.href
+    const pass = ++generation
+    const stopped = () => paused || generation !== pass || location.href !== address || (automatic && !autoFill())
     filling = true
     try {
+      if (automatic) {
+        const { auto: allowed } = await send<{ auto: Auto | null }>({ type: 'auto:get' })
+        if (!allowed || allowed.url !== address || stopped()) {
+          if (!allowed) auto = null
+          return []
+        }
+      }
       const ctx = await context(resumeId)
+      if (stopped() || (automatic && applicationRoot(document) !== root)) return []
       // Drafts for open questions arrive afterwards, one update each.
-      const reports = await fillPage(adapter, ctx, document, auto ? done : new Set(), {
+      const reports = await fillPage(adapter, ctx, document, automatic ? done : new Set(), {
+        replace: new Set(replace),
+        root: root ?? document,
         onDrafts: (drafted) => void send({ type: 'report:update', reports: drafted }).catch(() => undefined),
-        stopped: () => paused,
+        stopped,
       })
+      if (stopped() || (automatic && !reports.length)) return reports
       reports.forEach((r) => r.zid && done.add(r.zid))
       filledHere = true
       // With the posting, so the job is known even if nothing read it before.
       const p = window === window.top || reports.length ? await getPosting().catch(() => null) : null
-      send({ type: 'fill:done', reports, auto, ats: adapter.name, posting: p }).catch(() => undefined)
+      // The next navigation can be a confirmation immediately after Fill.
+      // Persist this job before acknowledging the fill to the panel.
+      await send({ type: 'fill:done', reports, auto: automatic, ats: adapter.name, posting: p }).catch(() => undefined)
       return reports
     } finally {
       filling = false
@@ -254,12 +274,29 @@ function main() {
             fields: fieldCount(),
             confirmation: adapter.isConfirmation(document, new URL(location.href)),
             posting: await getPosting(),
+            url: location.href,
+            application: Boolean(applicationRoot(document)),
+            targets: window === window.top ? applyLinks(document) : [],
+            canUndo: canUndo(),
           } satisfies ScanResult
+        case 'armed':
+          paused = false
+          auto = (await send<{ auto: Auto | null }>({ type: 'auto:get' })).auto
+          active = Boolean(auto)
+          return { ok: active }
+        case 'undo':
+          paused = true
+          generation++
+          setAuto(null)
+          done.clear()
+          clearReports()
+          return undoFill()
         case 'fill':
+          if (msg.url && msg.url !== location.href) return { error: 'Page changed. Review the new form first.' }
           paused = false
           setAuto({ resumeId: msg.resumeId })
           active = true
-          return { reports: await run(msg.resumeId, false) }
+          return { reports: await run(msg.resumeId, false, msg.replace) }
         case 'focus': {
           const el = findByZid(msg.zid)
           if (!el) return { ok: false }
@@ -269,11 +306,14 @@ function main() {
         case 'capture':
           return { html: sanitizeForm(document, location.href), fields: fieldCount() }
         case 'ask': {
-          const r = await askField(msg.zid)
+          const pass = generation
+          const url = location.href
+          const r = await askField(msg.zid, document, () => pass !== generation || url !== location.href)
           if (!isError(r)) send({ type: 'report:update', reports: [r] }).catch(() => undefined)
           return r
         }
         case 'stop':
+          generation++
           paused = true
           setAuto(null)
           return { ok: true }
@@ -358,15 +398,19 @@ function main() {
 
   // Check right away: a confirmation page may be closed within a second.
   // First learn whether you pressed Fill earlier in this tab (maybe on another site).
-  void send<{ auto: { resumeId: string | null } | null; filled: boolean } | null>({ type: 'auto:get' })
+  void send<{ auto: Auto | null; filled: boolean } | null>({ type: 'auto:get' })
     .then((a) => {
-      if (a?.auto) auto = a.auto
+      if (a?.auto && a.auto.url === location.href && !paused) {
+        auto = a.auto
+        active = true
+      }
       if (a?.filled) filledHere = true
     })
     .catch(() => undefined)
     .finally(() => void report())
   // And as the tab closes or goes to the background, in case it changed since.
   const lastLook = () => void report()
+  addEventListener('pagehide', () => { auto = null; generation++ })
   addEventListener('pagehide', lastLook)
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && lastLook())
 

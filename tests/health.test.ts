@@ -62,6 +62,13 @@ describe('health checks', () => {
     expect(String(vi.mocked(globalThis.fetch).mock.calls[0][0])).toMatch(/\/v1beta\/models\/gemini-flash-latest$/)
   })
 
+  it('does not contact Gemini for model checks in on-device-only mode', async () => {
+    await setGeminiKey('test')
+    await updateSettings({ localAiOnly: true })
+    expect(byName(await healthChecks(), 'Gemini key')).toMatchObject({ ok: null, detail: 'On-device AI only' })
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
   it('shows a waiting queue with its last error', async () => {
     await db.queue.add({ op: 'append', payload: { company: 'Globex', title: 'Analyst' }, attempts: 2, lastError: 'Google API 500', createdAt: 1 })
     expect(byName(await healthChecks(), 'Queue')).toMatchObject({ ok: false, detail: expect.stringMatching(/1 waiting.*500/) })

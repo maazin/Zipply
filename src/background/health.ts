@@ -64,8 +64,9 @@ export async function healthChecks(): Promise<HealthCheck[]> {
     }
   }
 
-  const key = locked ? '' : await getGeminiKey().catch(() => '')
-  if (!key) out.push({ name: 'Gemini key', ok: null, detail: 'Not set (drafts and AI mapping are off)' })
+  const key = locked || s.localAiOnly ? '' : await getGeminiKey().catch(() => '')
+  if (s.localAiOnly) out.push({ name: 'Gemini key', ok: null, detail: 'On-device AI only' })
+  else if (!key) out.push({ name: 'Gemini key', ok: null, detail: 'Not set (drafts and AI mapping are off)' })
   else {
     try {
       const a = await geminiModel(key, s.models.flash)

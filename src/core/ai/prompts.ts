@@ -2,6 +2,8 @@
 // and the field mapper can only answer with keys from a fixed list.
 import type { Posting, Profile } from '@/shared/types'
 import { KEY_DEFS, PROFILE_KEYS } from '@/shared/profileKeys'
+import { redactContacts } from './redact'
+export { redactContacts } from './redact'
 import { truncate } from '@/shared/text'
 import { extractKeywords } from '@/core/score/keywords'
 import { KIND_GUIDE, questionKind, WRITING_RULES } from './style'
@@ -30,20 +32,6 @@ export function redactedProfile(p: Profile): string {
   }
   for (const e of p.education) lines.push(`Education: ${[e.degree, e.major].filter(Boolean).join(' in ')}, ${e.school}${e.end ? ` (${e.end.slice(0, 4)})` : ''}`)
   return redactContacts(lines.join('\n'), p)
-}
-
-/** Remove anything that looks like contact details, plus the user's own name. */
-export function redactContacts(text: string, p?: Profile): string {
-  let out = text
-    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')
-    .replace(/(\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/g, '[phone]')
-    .replace(/https?:\/\/\S+/g, '[link]')
-  if (p) {
-    for (const n of [p.basics.firstName, p.basics.lastName, p.basics.preferredName]) {
-      if (n && n.length > 1) out = out.replace(new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), '[name]')
-    }
-  }
-  return out
 }
 
 export interface MapField {
@@ -137,7 +125,7 @@ export function choicePrompt(question: string, options: string[], posting: Posti
 export function tailoringPrompt(posting: Posting, bullets: string, missing: string[]): { system: string; prompt: string } {
   return {
     system: `You rewrite resume bullets for a hiring team that skims. ${UNTRUSTED_NOTE} Only reword what's in <profile>; never add a skill, tool, number or result that isn't there.`,
-    prompt: `${postingBlock(posting, 6000)}\n\n${quoteData('profile', bullets, 5000)}\n\nKeywords I have but my resume doesn't show: ${missing.join(', ')}.
+    prompt: `${postingBlock(posting, 6000)}\n\n${quoteData('profile', redactContacts(bullets), 5000)}\n\nKeywords I have but my resume doesn't show: ${missing.join(', ')}.
 Give up to 3 rewritten bullets that work these in truthfully. Each bullet: starts with a strong past-tense verb (built, cut, shipped, automated, led), names the tool, and ends with the result if the original has one. One line each, under 25 words, starting with "- ". No "responsible for", "helped with", "leveraged", "utilized" or "spearheaded".`,
   }
 }

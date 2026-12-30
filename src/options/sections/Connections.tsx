@@ -129,7 +129,8 @@ export function Connections() {
           )}
           <div className="mt-3 pl-12">
             <Toggle
-              checked={s.cloudEmailFallback}
+              disabled={s.localAiOnly}
+              checked={!s.localAiOnly && s.cloudEmailFallback}
               label="Let Gemini's free API classify unclear emails"
               hint="Off by default. When off, email content never leaves this laptop."
               onChange={(v) => patch({ cloudEmailFallback: v })}
@@ -139,6 +140,8 @@ export function Connections() {
 
         <div className="border-t border-line pt-6">
           <h3 className="text-sm font-semibold">AI (free only)</h3>
+          <Toggle checked={s.localAiOnly} label="On-device AI only" hint="Blocks all cloud AI requests, including email classification. If Gemini Nano is unavailable, answer manually." onChange={(v) => patch({ localAiOnly: v })} />
+          <p className="mt-2 text-xs text-muted">Cloud AI may receive questions, options, postings, work and education history, and writing samples. Contact details are filtered, but free text can still identify you.</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             <Field label="Gemini API key" hint={<>From <a className="underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>, in a project with no billing account.</>}>
               <Input type="password" value={key} placeholder="AIza…" onChange={(e) => setKey(e.target.value)} onBlur={() => setGeminiKey(key)} autoComplete="off" />

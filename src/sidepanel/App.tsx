@@ -82,7 +82,9 @@ export function App() {
   const [resumes, setResumes] = useState<ResumeMeta[]>([])
   const [posting, setPosting] = useState<Posting | null>(null)
   const [ats, setAts] = useState<ScanResult['ats']>('Other')
-  const [frames, setFrames] = useState<FrameInfo[]>([])
+  const [frames, setFrames] = useState<(FrameInfo & { scan: ScanResult | null })[]>([])
+  const [undoFrame, setUndoFrame] = useState<number | null>(null)
+  const [undoNote, setUndoNote] = useState('')
   const [checks, setChecks] = useState<ChecksResult | null>(null)
   const [resumeId, setResumeId] = useState<string | null>(null)
   const [reports, setReports] = useState<FieldReport[] | null>(null)
@@ -104,7 +106,10 @@ export function App() {
     const seq = ++loadSeq.current
     const stale = () => seq !== loadSeq.current
     setError('')
+    setPaused(false)
     setReports(null)
+    setUndoFrame(null)
+    setUndoNote('')
     setChecks(null)
     setLogState(null)
     if (await isLocked()) return setPhase('locked')
@@ -130,6 +135,7 @@ export function App() {
     if (stale()) return
     setFrames(scan.frames)
     setAts(scan.ats)
+    setUndoFrame(scan.frames.find(f => f.scan?.canUndo)?.frameId ?? null)
     setQueue(state.queue)
     setArmed(state.auto)
     // On the application form, keep the job you came from (its description,
@@ -211,6 +217,7 @@ export function App() {
     const onMsg = (msg: { type: string; reports?: FieldReport[]; tabId?: number; result?: LogResult; target?: string }, sender: chrome.runtime.MessageSender) => {
       if (msg?.target) return
       if ((msg.type === 'fill:done' || msg.type === 'report:update') && sender.tab?.id === tab?.id && msg.reports) {
+        if (msg.reports.some(r => r.status !== 'skipped')) setUndoFrame(sender.frameId ?? 0)
         setReports((prev) => mergeReports(prev, msg.reports!, sender.frameId ?? 0))
       }
       if (msg.type === 'logged' && msg.tabId === tab?.id && msg.result) setLogState(msg.result)
@@ -235,25 +242,34 @@ export function App() {
 
   const [armed, setArmed] = useState(false)
   const [paused, setPaused] = useState(false)
-  // Read by a fill already under way, which the state above can't reach.
-  const pausedRef = useRef(false)
 
   /** Stop the fill under way, and the next steps: nothing more is filled until you press Fill. */
   async function pause() {
     if (!tab?.id) return
-    pausedRef.current = true
     setPaused(true)
     setArmed(false)
     await send({ type: 'auto:stop', tabId: tab.id }).catch(() => undefined)
   }
 
-  async function fill() {
+  async function undo() {
+    if (!tab?.id || undoFrame == null) return
+    await pause()
+    const r = await sendToFrame<{ restored: number; skipped: number }>(tab.id, undoFrame, { type: 'undo' }).catch(() => null)
+    setUndoFrame(null)
+    setReports(null)
+    setUndoNote(r ? `Restored ${r.restored} fields.${r.skipped ? ' Review ' + r.skipped + ' edited or custom fields.' : ''}` : 'The page changed. Check the form manually.')
+  }
+
+  const main = frames.find(f => f.frameId === 0)?.scan
+  async function fill(replace: string[] = []) {
     if (!tab?.id) return
-    pausedRef.current = false
+    setUndoNote('')
     setPaused(false)
     // On a posting page: fill the application form as soon as "Apply" opens it.
     if (!hasForm) {
-      await send({ type: 'auto:arm', tabId: tab.id, resumeId })
+      if (!main) return
+      const res = await send<{ ok: boolean } | { error: string }>({ type: 'auto:arm', tabId: tab.id, resumeId, url: main.url, targets: main.targets })
+      if (isError(res)) return setError(res.error)
       setArmed(true)
       return
     }
@@ -262,21 +278,21 @@ export function App() {
     setArmed(true)
     setError('')
     try {
-      const targets = frames.filter((f) => (f as FrameInfo & { scan?: ScanResult | null }).scan?.fields ?? f.fields)
-      const list = targets.length ? targets : frames
-      let all: FieldReport[] = []
-      for (const f of list) {
-        if (pausedRef.current) break
-        // Never spin forever: what was filled stays filled either way.
-        const r = await Promise.race([
-          sendToFrame<{ reports: FieldReport[] } | { error: string }>(tab.id, f.frameId, { type: 'fill', resumeId }),
-          new Promise<never>((_, no) => setTimeout(() => no(new Error('This page took too long. What was filled stays; press Fill again for the rest.')), FILL_MS)),
-        ])
-        if (isError(r)) throw new Error(r.error)
-        all = all.concat(r.reports.map((x) => ({ ...x, frameId: f.frameId })))
-      }
-      setReports(all)
+      // A fill is scoped to a single frame. Never broadcast profile data to
+      // every embedded form on the page.
+      const targets = frames.filter(f => f.scan?.application)
+      const frame = targets.find(f => f.frameId === 0) ?? (targets.length === 1 ? targets[0] : null)
+      const selected = frame ?? (!targets.length && main?.fields ? frames.find(f => f.frameId === 0) : null)
+      if (!selected) throw new Error('Open the application form in its own tab to fill it.')
+      const r = await Promise.race([
+        sendToFrame<{ reports: FieldReport[] } | { error: string }>(tab.id, selected.frameId, { type: 'fill', resumeId, url: selected.scan?.url, replace }),
+        new Promise<never>((_, no) => setTimeout(() => no(new Error('This page took too long. What was filled stays. Press Fill again for the rest.')), FILL_MS)),
+      ])
+      if (isError(r)) throw new Error(r.error)
+      if (r.reports.some(x => x.status !== 'skipped')) setUndoFrame(selected.frameId)
+      setReports(prev => mergeReports(replace.length ? prev : null, r.reports, selected.frameId))
     } catch (e) {
+      setArmed(false)
       const msg = e instanceof Error ? e.message : String(e)
       // The page moved on (the next step, or a frame reloaded) while filling: not an error.
       if (!/message port closed|Receiving end does not exist|back\/forward cache/i.test(msg)) setError(msg)
@@ -336,7 +352,7 @@ export function App() {
       {checks && verdict && <VerdictCard checks={checks} verdict={verdict} score={checks.thin || !match ? null : match.score} />}
 
       {checks && match && (
-        <MatchCard checks={checks} match={match} resumeId={resumeId} onResume={setResumeId} tabId={tab!.id!} />
+        <MatchCard key={posting?.url + '|' + resumeId} checks={checks} match={match} resumeId={resumeId} onResume={setResumeId} tabId={tab!.id!} />
       )}
       {posting && !checks?.matches.length && resumes.length === 0 && (
         <Card className="p-4 text-sm text-muted">
@@ -346,7 +362,7 @@ export function App() {
 
       <div className="flex flex-col gap-2">
         <div className="flex gap-2">
-          <Button variant="primary" size="lg" className="min-w-0 flex-1" onClick={fill} disabled={filling || (!hasForm && (!posting || armed))}>
+          <Button variant="primary" size="lg" className="min-w-0 flex-1" onClick={() => fill()} disabled={filling || (!hasForm && (!posting || armed))}>
             {filling ? <><Spinner /> Filling…</> : <><Icon name="bolt" size={16} /><span className="truncate">{hasForm ? 'Fill this page' : armed ? 'Will fill the application' : 'Fill the application when it opens'}</span></>}
           </Button>
           {(filling || armed) && (
@@ -359,15 +375,17 @@ export function App() {
           <p className="text-center text-xs text-muted" data-testid="paused">Paused. Nothing more is filled until you press Fill.</p>
         ) : !hasForm ? (
           <p className="text-center text-xs text-muted">
-            {armed ? 'Click Apply on the page. The form fills as it opens, here or in a new tab.' : posting ? 'No form here yet. Press this, then Apply.' : 'No application form on this page yet.'}
+            {armed ? 'Click Apply. If the destination changes, review it and press Fill there.' : posting ? (main?.targets.length ? 'Allow the Apply link to ' + new URL(main.targets[0]).host + ' for five minutes.' : 'Only forms opening on this page will fill automatically.') : 'No application form on this page yet.'}
           </p>
         ) : armed && !filling ? (
-          <p className="text-center text-xs text-muted">The next steps fill as they open.</p>
+          <p className="text-center text-xs text-muted">Autofill is on for this application.</p>
         ) : null}
         {error && <p className="text-center text-xs text-bad">{error}</p>}
       </div>
 
-      {reports && <FieldList reports={reports} tabId={tab!.id!} />}
+      {undoFrame != null && <Button size="sm" disabled={filling} onClick={undo}>Undo last fill</Button>}
+      {undoNote && <p role="status" className="text-xs text-muted">{undoNote}</p>}
+      {reports && <FieldList reports={reports} tabId={tab!.id!} onReplace={(zid) => fill([zid])} busy={filling} />}
 
       <LogRow tabId={tab!.id!} state={logState} onLogged={setLogState} queue={queue} hasPosting={Boolean(posting)} />
 
@@ -508,6 +526,7 @@ const TOP_MATCHES = 8
 
 function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: ChecksResult; match: ChecksResult['matches'][number]; resumeId: string | null; onResume: (id: string) => void; tabId: number }) {
   const [showAts, setShowAts] = useState(false)
+  const [preview, setPreview] = useState('')
   const [tips, setTips] = useState<AiText | null>(null)
   const [busy, setBusy] = useState(false)
   const gradeTone = match.ats.grade === 'Good' ? 'ok' : match.ats.grade === 'Fix' ? 'warn' : 'bad'
@@ -574,14 +593,24 @@ function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: Check
         {match.tips.map((t) => <li key={t}>{t}</li>)}
       </ul>
 
+      {preview && <div className="mt-3 text-xs">
+        <p>Review the text for AI. If cloud AI is enabled, this may go to Gemini. Check for personal details before continuing.</p>
+        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-sunken p-3">{preview}</pre>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPreview('')}>Cancel</Button>
+      </div>}
       {match.canAdd.length > 0 && !tips && (
         <Button size="sm" variant="soft" className="mt-2" disabled={busy} onClick={async () => {
           setBusy(true)
-          const r = await send<AiText | { error: string }>({ type: 'ai:tips', tabId })
-          setBusy(false)
-          setTips(isError(r) ? { text: r.error, warnings: [], model: '' } : r)
+          try {
+            const r = await send<AiText | { preview: string } | { error: string }>({ type: 'ai:tips', tabId, approved: preview || undefined })
+            if ('preview' in r) return setPreview(r.preview)
+            setPreview('')
+            setTips(isError(r) ? { text: r.error, warnings: [], model: '' } : r)
+          } finally {
+            setBusy(false)
+          }
         }}>
-          {busy ? <Spinner /> : <Icon name="sparkle" />} Suggest bullet rewrites
+          {busy ? <Spinner /> : <Icon name="sparkle" />} {preview ? 'Approve and generate' : 'Suggest bullet rewrites'}
         </Button>
       )}
       {tips && <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-sunken p-3 font-sans text-[13px]">{tips.text}</pre>}
@@ -599,7 +628,7 @@ function StatusIcon({ r }: { r: FieldReport }) {
   )
 }
 
-function FieldList({ reports, tabId }: { reports: FieldReport[]; tabId: number }) {
+function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]; tabId: number; onReplace: (id: string) => void; busy: boolean }) {
   const filled = reports.filter((r) => r.status === 'filled').length
   const check = reports.filter((r) => r.status === 'low' || r.status === 'draft').length
   const missing = reports.filter((r) => r.missing).length
@@ -629,7 +658,7 @@ function FieldList({ reports, tabId }: { reports: FieldReport[]; tabId: number }
             >
               <StatusIcon r={r} />
               <span className="min-w-0 flex-1">
-                <span className={cx('block truncate text-[13px]', r.missing && 'text-bad')}>
+                <span className={cx('block text-[13px]', r.key !== 'workAuthorized' && r.key !== 'needsSponsorship' && 'truncate', r.missing && 'text-bad')}>
                   {r.label}
                   {r.status === 'draft' && <span className="ml-1.5 rounded bg-warn/12 px-1 py-px text-[11px] font-medium text-warn">Draft</span>}
                 </span>
@@ -641,6 +670,7 @@ function FieldList({ reports, tabId }: { reports: FieldReport[]; tabId: number }
                 )}
               </span>
             </button>
+            {r.canReplace && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onReplace(r.zid)}>Replace</Button>}
             {r.askAi && r.status === 'skipped' && <AskAi report={r} tabId={tabId} />}
           </li>
         ))}

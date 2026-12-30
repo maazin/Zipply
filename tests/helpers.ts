@@ -38,7 +38,7 @@ export function profile(): Profile {
   ]
   p.education = [{ id: 'e1', school: 'University of South Florida', degree: "Bachelor's", major: 'Computer Science', start: '2022-08', end: '2026-05', gpa: '3.7' }]
   p.skills = ['Python', 'SQL', 'Tableau', 'Pandas', 'Excel', 'Docker']
-  p.answers = { ...p.answers, workAuthorized: 'Yes', needsSponsorship: 'No', yearsExperience: 1, minSalary: 65000, locations: ['Tampa, FL'] }
+  p.answers = { ...p.answers, authorizationCountry: 'US', workAuthorized: 'Yes', needsSponsorship: 'No', yearsExperience: 1, minSalary: 65000, locations: ['Tampa, FL'] }
   return p
 }
 

@@ -1,6 +1,7 @@
 // Service worker: talks to Google, runs AI calls, logs submissions and keeps
 // per-tab state. No server; data stays in this browser and your Google account.
 import type { AppStatus, AtsName, Posting } from '@/shared/types'
+import { liveScope, permits, sameApplication, type AutoScope } from '@/core/autofill'
 import { continuesJob, JOB_TTL, mergePostingInto, samePosting } from '@/core/jobContext'
 import { appliedLine, canonicalUrl, checkApplied } from '@/core/score/applied'
 import type { ContentToBg, FillContext, FrameInfo, JobContext, PageToBg, PageToContent } from '@/shared/messages'
@@ -9,6 +10,7 @@ import { getProfile, getResume, getSettings, listResumes, updateSettings } from 
 import { clearOldLimitMarks } from '@/lib/usage'
 import { db } from '@/lib/db'
 import { session } from '@/lib/store'
+import { tailoringPrompt, redactContacts } from '@/core/ai/prompts'
 import { aiReady } from './ai/router'
 import { chooseOption, draftAnswer, mapFields, tailoringTips } from './ai/tasks'
 import { getToken, NotConnectedError, SCOPES, signOut, userEmail } from './google'
@@ -119,22 +121,36 @@ async function rememberJob(tabId: number, ats: AtsName, p: Posting | null) {
   if (p && (p.company || p.title)) await setJob(tabId, { ...bareContext(ats, p.url, p), lastUrl: p.url })
 }
 
-// Auto-fill follows the tab, not the site: after you press Fill, the next
-// steps fill themselves even when "Apply" moves you to another site.
 const autoKey = (tabId: number) => `auto:${tabId}`
-/** Auto-fill lasts an hour after you press Fill, then needs a new click. */
-const AUTO_TTL = 60 * 60_000
-/** A new tab inherits auto-fill only this soon after you turned it on. */
-const HANDOFF_MS = 5 * 60_000
 
-async function getAuto(tabId: number): Promise<{ resumeId: string | null } | null> {
-  const a = await session.get<{ resumeId: string | null; at: number }>(autoKey(tabId))
-  if (!a) return null
-  if (Date.now() - a.at > AUTO_TTL) {
-    await session.remove(autoKey(tabId))
-    return null
+async function getAuto(tabId: number): Promise<AutoScope | null> {
+  const a = await session.get<AutoScope>(autoKey(tabId))
+  if (liveScope(a)) return a
+  if (a) await session.remove(autoKey(tabId))
+  return null
+}
+
+async function autoForFrame(tab: chrome.tabs.Tab, sender: chrome.runtime.MessageSender) {
+  const frameId = sender.frameId ?? 0
+  const url = sender.url ?? ''
+  const topUrl = tab.url ?? ''
+  const id = tab.id!
+  let scope = await getAuto(id)
+  // A new tab may claim only an explicitly armed link, once. Never copy
+  // an active fill into every child tab or into unrelated embedded frames.
+  if (!scope && frameId === 0 && tab.openerTabId != null) {
+    const opener = await getAuto(tab.openerTabId)
+    if (opener?.targets?.includes(url) && url === topUrl) {
+      scope = opener
+      await session.remove(autoKey(tab.openerTabId))
+    }
   }
-  return { resumeId: a.resumeId }
+  if (!scope || !permits(scope, frameId, url, topUrl)) return null
+  if (scope.targets && url !== scope.url) {
+    scope = { frameId, url, topUrl, resumeId: scope.resumeId, at: Date.now() }
+    await session.set(autoKey(id), scope)
+  }
+  return { resumeId: scope.resumeId, url, at: scope.at }
 }
 
 async function updateBadge(tabId: number) {
@@ -171,14 +187,16 @@ chrome.tabs.onCreated.addListener(async (tab) => {
   const job = await getJob(tab.openerTabId)
   if (!job || (job.at && Date.now() - job.at > JOB_TTL)) return
   await session.set(jobKey(tab.id), { ...job, filledAt: undefined, loggedAppId: undefined, at: Date.now() })
-  // Auto-fill only follows a tab opened right after you turned it on, so
-  // other jobs you open from the same list don't fill themselves.
-  const auto = await session.get<{ resumeId: string | null; at: number }>(autoKey(tab.openerTabId))
-  if (auto && Date.now() - auto.at < HANDOFF_MS) await session.set(autoKey(tab.id), auto)
 })
 
 chrome.tabs.onUpdated.addListener(async (tabId, info) => {
-  if (info.url) await noteIfUnlogged(tabId, info.url)
+  if (info.url) {
+    const scope = await getAuto(tabId)
+    if (scope && !sameApplication(scope.topUrl, info.url) && !scope.targets?.includes(info.url)) {
+      await session.remove(autoKey(tabId))
+    }
+    await noteIfUnlogged(tabId, info.url)
+  }
   if (info.status === 'loading' && info.url) {
     // New page: frames re-register themselves. The job context survives so a
     // confirmation page that follows a submit can still be logged.
@@ -278,14 +296,20 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
       if (tabId == null) return null
       // Filled in this tab, even after Pause or once auto-fill ran out: its "thank you" page still counts.
       const job = await getJob(tabId)
-      return { auto: await getAuto(tabId), filled: Boolean(job?.filledAt && Date.now() - job.filledAt < JOB_TTL && !job.loggedAppId) }
+      return { auto: await autoForFrame(sender.tab!, sender), filled: Boolean(job?.filledAt && Date.now() - job.filledAt < JOB_TTL && !job.loggedAppId) }
     }
     case 'auto:set':
-      if (tabId != null) await session.set(autoKey(tabId), { resumeId: msg.resumeId, at: Date.now() })
+      if (tabId != null && sender.url && sender.tab?.url) await session.set(autoKey(tabId), {
+        resumeId: msg.resumeId, at: Date.now(), frameId: sender.frameId ?? 0, url: sender.url, topUrl: sender.tab.url,
+      } satisfies AutoScope)
       return null
     case 'auto:arm':
       // "Fill the application when it opens", pressed on a posting page.
-      await session.set(autoKey(msg.tabId), { resumeId: msg.resumeId, at: Date.now() })
+      if ((await chrome.tabs.get(msg.tabId)).url !== msg.url) return { error: 'The page changed. Open the panel again.' }
+      await session.set(autoKey(msg.tabId), {
+        resumeId: msg.resumeId, at: Date.now(), frameId: 0, url: msg.url, topUrl: msg.url, targets: msg.targets,
+      } satisfies AutoScope)
+      await chrome.tabs.sendMessage(msg.tabId, { type: 'armed' } satisfies PageToContent, { frameId: 0 })
       return { ok: true }
     case 'auto:clear':
       if (tabId != null) await session.remove(autoKey(tabId))
@@ -386,7 +410,10 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
       if (!job?.match?.canAdd.length) return { error: 'Nothing to tailor.' }
       const profile = await getProfile()
       const bullets = profile.work.map((w) => `${w.title}, ${w.company}\n${w.description}`).join('\n\n')
-      return (await tailoringTips(job.posting, bullets, job.match.canAdd)) ?? { error: 'No AI model available right now.' }
+      const request = tailoringPrompt(job.posting, redactContacts(bullets, profile), job.match.canAdd)
+      const preview = redactContacts(request.prompt, profile)
+      if (msg.approved !== preview) return { preview }
+      return (await tailoringTips(request.system, preview)) ?? { error: 'No AI model available right now.' }
     }
     case 'google:connect': {
       const s = await getSettings()

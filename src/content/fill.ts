@@ -6,8 +6,10 @@ import type { FieldReport, FillSource, FieldStatus } from '@/shared/types'
 import type { AiText, FillContext } from '@/shared/messages'
 import { isError, send } from '@/shared/messages'
 import { KEY_DEF, type ProfileKey } from '@/shared/profileKeys'
+import { eligibilityField, eligibilityKey } from '@/core/matching/eligibility'
 import { planFields, resolveValue, type PlanItem } from '@/core/matching/plan'
 import { collectFields, findByZid, readValue, type Collected } from './dom/collect'
+import { edited, FillHistory, hasAnswer, observeEdits } from './dom/history'
 import { comboboxOptions, humanPause, sleep, setCheckboxGroup, setChecked, setCombobox, setFile, setRadio, setSelect, setText } from './dom/setValue'
 import type { Adapter } from './adapters'
 
@@ -52,18 +54,15 @@ export const COVER_LETTER = /\b(cover ?letter|motivation letter|letter of (motiv
 /** How the AI may answer this field: write it, choose an option, or not at all (sensitive, or not a question). */
 export function askable(c: Collected): 'write' | 'choose' | null {
   const label = labelOf(c).trim()
-  if (!label || SENSITIVE_Q.test(label) || COVER_LETTER.test(label)) return null
+  if (!label || eligibilityField(c.desc) || SENSITIVE_Q.test(label) || COVER_LETTER.test(label)) return null
   if (isQuestion(c)) return 'write'
   return CHOICE_KINDS.has(c.desc.kind) && label.split(/\s+/).length >= 2 ? 'choose' : null
 }
 
 /** The field has an answer (a select showing "Select…" doesn't). */
-const answered = (c: Collected) => {
-  const v = readValue(c)
-  return Boolean(v) && !PLACEHOLDER.test(v)
-}
+const answered = hasAnswer
 
-async function apply(c: Collected, item: PlanItem, ctx: FillContext): Promise<{ status: FieldStatus; reason?: string }> {
+async function apply(c: Collected, item: PlanItem, ctx: FillContext, history: FillHistory): Promise<{ status: FieldStatus; reason?: string }> {
   const el = c.el as HTMLElement
   const kind = c.desc.kind
   if (kind === 'file') {
@@ -71,10 +70,6 @@ async function apply(c: Collected, item: PlanItem, ctx: FillContext): Promise<{ 
     if (!ctx.resume) return { status: 'skipped', reason: 'Add a resume on the Profile page' }
     return setFile(el as HTMLInputElement, ctx.resume) ? { status: 'filled' } : { status: 'skipped', reason: "Couldn't attach the file" }
   }
-  // Don't overwrite something already there unless we're confident.
-  const current = readValue(c)
-  if (current && item.status !== 'filled' && kind !== 'checkbox') return { status: 'skipped', reason: 'Already had a value' }
-
   switch (kind) {
     case 'select':
       if (item.optionIndex == null) return { status: 'skipped', reason: 'No matching option' }
@@ -92,7 +87,7 @@ async function apply(c: Collected, item: PlanItem, ctx: FillContext): Promise<{ 
       setChecked(el as HTMLInputElement, Boolean(item.checked))
       break
     case 'combobox': {
-      const chosen = await setCombobox(el, item.value ?? '', { boolean: item.key ? KEY_DEF[item.key]?.boolean : false })
+      const chosen = await setCombobox(el, item.value ?? '', { boolean: item.key ? KEY_DEF[item.key]?.boolean : false, stopped: () => history.stopped() || (!history.replace.has(item.zid) && edited(el)) })
       if (!chosen) return { status: 'skipped', reason: `No option matches "${item.value}"` }
       return { status: item.status === 'filled' && item.source !== 'ai-map' ? 'filled' : 'low' }
     }
@@ -127,6 +122,9 @@ export function refreshMissing(reports: FieldReport[], doc: Document = document)
 }
 
 export interface FillOptions {
+  replace?: Set<string>
+  /** Restrict automatic passes to the application's own form. */
+  root?: ParentNode
   /**
    * Draft answers to open questions after returning, calling this as each one
    * lands. Drafts take several AI calls each: the fill shouldn't wait on them.
@@ -139,20 +137,22 @@ export interface FillOptions {
 export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document = document, skip: Set<string> = new Set(), opts: FillOptions = {}): Promise<FieldReport[]> {
   const reports: FieldReport[] = []
 
-  const repeat = adapter.fillRepeating ? await adapter.fillRepeating(ctx.profile, doc, skip) : null
+  observeEdits(doc)
+  const history = new FillHistory(opts.stopped, opts.replace)
+  const repeat = adapter.fillRepeating ? await adapter.fillRepeating(ctx.profile, opts.root ?? doc, skip, history) : null
   if (repeat) reports.push(...repeat.reports)
 
-  const all = collectFields(doc).filter((c) => !skip.has(c.desc.zid) && !repeat?.handled.has(c.desc.zid))
+  const all = collectFields(opts.root ?? doc).filter((c) => !skip.has(c.desc.zid) && !repeat?.handled.has(c.desc.zid))
   const byZid = new Map(all.map((c) => [c.desc.zid, c]))
   const explicit = adapter.explicit?.(all)
   const plan = planFields(
     all.map((c) => c.desc),
     ctx.profile,
-    { threshold: ctx.threshold, explicit, excludeKeys: repeat?.excludeKeys },
+    { threshold: ctx.threshold, location: ctx.posting?.location, explicit, excludeKeys: repeat?.excludeKeys },
   )
 
   // AI field mapper for leftovers: labels and options only, never values.
-  const leftovers = plan.filter((p) => p.action === 'unresolved' && byZid.get(p.zid)?.desc.kind !== 'file')
+  const leftovers = plan.filter((p) => (!history.replace.size || history.replace.has(p.zid)) && p.action === 'unresolved' && byZid.get(p.zid)?.desc.kind !== 'file')
   const mappable = leftovers.filter((p) => !isQuestion(byZid.get(p.zid)!))
   if (ctx.aiReady && mappable.length) {
     const res = await within(
@@ -168,10 +168,10 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
     if (res && !isError(res)) {
       const usedKeys = new Set(plan.filter((p) => p.key && p.action === 'fill').map((p) => p.key))
       for (const m of res.mappings) {
-        if (m.key === 'none' || usedKeys.has(m.key as ProfileKey)) continue
+        if (eligibilityKey(m.key) || m.key === 'none' || usedKeys.has(m.key as ProfileKey)) continue
         const i = plan.findIndex((p) => p.zid === m.id)
         const c = byZid.get(m.id)
-        if (i < 0 || !c) continue
+        if (i < 0 || !c || !mappable.includes(plan[i])) continue
         plan[i] = resolveValue(c.desc, m.key as ProfileKey, ctx.profile, 0.7, 'ai-map', false)
         if (plan[i].action === 'fill') plan[i].status = 'low'
         usedKeys.add(m.key as ProfileKey)
@@ -182,13 +182,21 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
   const toAsk: Ask[] = []
   const count = (kind: Ask['kind']) => toAsk.filter((a) => a.kind === kind).length
   for (const item of plan) {
+    if (history.replace.size && !history.replace.has(item.zid)) continue
     const c = byZid.get(item.zid)!
     if (opts.stopped?.()) {
       reports.push(report(c, 'skipped', 'none', { key: item.key, reason: 'Paused' }))
       continue
     }
     if (item.action === 'fill') {
-      const r = await apply(c, item, ctx)
+      if (history.keep(c)) {
+        tracked.set(c.desc.zid, { c, key: item.key, source: item.source })
+        reports.push(report(c, 'skipped', item.source, { key: item.key, reason: 'Kept existing answer', canReplace: true }))
+        continue
+      }
+      const record = history.capture(c.members ?? [c.el])
+      const r = await apply(c, item, ctx, history)
+      record()
       tracked.set(c.desc.zid, { c, key: item.key, source: item.source })
       reports.push(report(c, r.status, item.source, { key: item.key, confidence: item.confidence, reason: r.reason ?? item.reason }))
       await humanPause()
@@ -206,9 +214,14 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
     reports.push(report(c, 'skipped', item.source, { key: item.key, reason: item.reason, askAi: Boolean(kind) }))
   }
 
+  if (history.replace.size) {
+    const updated = new Map(reports.map(r => [r.zid, r]))
+    lastReports = refreshMissing(lastReports.map(r => updated.get(r.zid) ?? r), doc)
+    return refreshMissing(reports, doc)
+  }
   lastReports = refreshMissing(reports, doc)
   if (!toAsk.length) return lastReports
-  const answers = askAll(toAsk, reports, doc, opts.onDrafts, opts.stopped)
+  const answers = askAll(toAsk, reports, doc, history, opts.onDrafts)
   if (opts.onDrafts) return lastReports
   await answers
   return lastReports
@@ -222,7 +235,7 @@ interface Ask {
 }
 
 /** Answer one question with AI: pick an option, or write a draft. Never overwrites an answer you gave meanwhile. */
-async function askOne(c: Collected, kind: Ask['kind']): Promise<FieldReport> {
+async function askOne(c: Collected, kind: Ask['kind'], history = new FillHistory()): Promise<FieldReport> {
   const label = labelOf(c)
   if (kind === 'choose') {
     const all = c.desc.kind === 'combobox' ? await comboboxOptions(c.el as HTMLElement) : c.desc.options
@@ -233,13 +246,15 @@ async function askOne(c: Collected, kind: Ask['kind']): Promise<FieldReport> {
     if (!ai) return report(c, 'skipped', 'none', { reason: 'No answer this time', askAi: true })
     if (isError(ai)) return report(c, 'skipped', 'none', { reason: ai.error, askAi: true })
     if (ai.index < 0) return report(c, 'skipped', 'none', { reason: "Your profile doesn't say. Answer this one yourself." })
-    if (answered(c)) return report(c, 'skipped', 'none', { reason: 'You answered it' })
+    if (history.stopped() || answered(c)) return report(c, 'skipped', 'none', { reason: 'You answered it' })
+    const record = history.capture(c.members ?? [c.el])
     const pick = options[ai.index]
     const el = c.el as HTMLElement
     if (c.desc.kind === 'select') setSelect(el as HTMLSelectElement, pick.i)
     else if (c.desc.kind === 'radio' && c.members) setRadio(c.members, pick.i)
     else if (c.desc.kind === 'checkbox-group' && c.members) setCheckboxGroup(c.members, pick.i)
-    else if (!(await setCombobox(el, pick.text))) return report(c, 'skipped', 'none', { reason: `Couldn't pick "${pick.text}"`, askAi: true })
+    else if (!(await setCombobox(el, pick.text, { stopped: () => history.stopped() || edited(el) }))) return report(c, 'skipped', 'none', { reason: `Couldn't pick "${pick.text}"`, askAi: true })
+    record()
     tracked.set(c.desc.zid, { c, source: 'ai-draft' })
     return report(c, 'draft', 'ai-draft', { reason: `Picked by ${ai.model}. Check it before you submit.` })
   }
@@ -247,15 +262,17 @@ async function askOne(c: Collected, kind: Ask['kind']): Promise<FieldReport> {
   const maxWords = (c.el as HTMLTextAreaElement).maxLength > 0 ? Math.max(20, Math.floor((c.el as HTMLTextAreaElement).maxLength / 7)) : c.desc.kind === 'text' ? 40 : 150
   const ai = await within(send<AiText | { error: string }>({ type: 'ai:answer', question: label, maxWords }), AI_DRAFT_MS).catch(() => null)
   // You may have typed an answer while it was drafting.
-  if (answered(c)) return report(c, 'skipped', 'none', { reason: 'You answered it' })
+  if (history.stopped() || answered(c)) return report(c, 'skipped', 'none', { reason: 'You answered it' })
   if (!ai || isError(ai) || !ai.text) return report(c, 'skipped', 'none', { reason: ai && isError(ai) ? ai.error : 'No draft this time', askAi: true })
+  const record = history.capture([c.el])
   setText(c.el as HTMLElement, ai.text)
+  record()
   tracked.set(c.desc.zid, { c, source: 'ai-draft' })
   return report(c, 'draft', 'ai-draft', { reason: `Draft by ${ai.model}. Edit before you submit.`, warnings: ai.warnings })
 }
 
 /** "Ask AI" from the panel, for one question the fill left. */
-export async function askField(zid: string, doc: Document = document): Promise<FieldReport | { error: string }> {
+export async function askField(zid: string, doc: Document = document, stopped?: () => boolean): Promise<FieldReport | { error: string }> {
   const c = tracked.get(zid)?.c ?? collectFields(doc).find((x) => x.desc.zid === zid)
   if (!c) return { error: 'That question is no longer on the page.' }
   const kind = askable(c)
@@ -263,7 +280,8 @@ export async function askField(zid: string, doc: Document = document): Promise<F
   if (drafting.has(zid)) return { error: 'Already working on it.' }
   drafting.add(zid)
   try {
-    const r = await askOne(c, kind)
+    const r = await askOne(c, kind, new FillHistory(stopped))
+    if (stopped?.()) return { error: 'Request cancelled' }
     const at = lastReports.findIndex((x) => x.zid === zid)
     lastReports = refreshMissing(at < 0 ? [...lastReports, r] : lastReports.map((x, i) => (i === at ? r : x)), doc)
     return lastReports.find((x) => x.zid === zid) ?? r
@@ -273,18 +291,24 @@ export async function askField(zid: string, doc: Document = document): Promise<F
 }
 
 /** Answer each question in turn (quick picks first), replacing its "Writing a draft…" report. */
-async function askAll(items: Ask[], reports: FieldReport[], doc: Document, onEach?: (reports: FieldReport[]) => void, stopped?: () => boolean) {
+async function askAll(items: Ask[], reports: FieldReport[], doc: Document, history: FillHistory, onEach?: (reports: FieldReport[]) => void) {
   items.forEach(({ c }) => drafting.add(c.desc.zid))
   const ordered = [...items].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'choose' ? -1 : 1))
   for (const { c, kind, at } of ordered) {
     try {
-      reports[at] = stopped?.() ? report(c, 'skipped', 'none', { reason: 'Paused', askAi: true }) : await askOne(c, kind)
+      reports[at] = history.stopped() ? report(c, 'skipped', 'none', { reason: 'Paused', askAi: true }) : await askOne(c, kind, history)
     } finally {
       drafting.delete(c.desc.zid)
     }
+    if (history.stopped()) continue
     lastReports = refreshMissing(reports, doc)
     onEach?.([reports[at]])
   }
+}
+
+export function clearReports() {
+  tracked.clear()
+  lastReports = []
 }
 
 /** Tell the panel when you change a field, so the "still empty" marks stay true. */

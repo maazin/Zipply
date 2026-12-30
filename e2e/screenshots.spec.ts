@@ -33,7 +33,7 @@ test('screenshots', async () => {
     work: [{ id: 'w1', title: 'Data Analyst Intern', company: 'Acme Corp', location: 'Tampa, FL', start: '2025-05', end: '2025-08', current: false, description: 'Built Tableau dashboards on SQL. Automated weekly reporting in Python.' }],
     education: [{ id: 'e1', school: 'University of South Florida', degree: "Bachelor's", major: 'Computer Science', start: '2022-08', end: '2026-05', gpa: '' }],
     skills: ['Python', 'SQL', 'Tableau', 'Excel', 'Pandas'],
-    answers: { workAuthorized: 'Yes', needsSponsorship: 'No', relocate: 'Yes' },
+    answers: { authorizationCountry: 'US', workAuthorized: 'Yes', needsSponsorship: 'No', relocate: 'Yes' },
   }, resumes: [] }))
   await opts.locator('#privacy input[type=file]').setInputFiles(file)
   await expect(opts.getByText('Imported.')).toBeVisible()

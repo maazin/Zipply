@@ -15,7 +15,7 @@ Built by [Maazin Shaikh](https://www.linkedin.com/in/maazin-shaikh).
 ## What it does
 
 - **Fills applications for you.** Press one button and Zipply fills names, contact details, work history, education, links, your resume file and the standard questions. Multi-page applications keep filling as you go.
-- **Follows the job through "Apply".** Read a posting on LinkedIn, Indeed or a careers page, press **Fill the application when it opens**, then click the site's Apply button. The form fills as it loads, even on another site or in a new tab.
+- **Follows the job through "Apply".** Read a posting on LinkedIn, Indeed or a careers page, press **Fill the application when it opens**, then click the site's Apply button. Zipply can follow a direct Apply link to the destination shown in the panel. Redirects or a different job may need another click.
 - **Tells you if a job is worth it.** Every posting gets an **Apply**, **Maybe** or **Skip** verdict, a match score, the skills you could add to your resume, the gaps you shouldn't fake, red flags, and a warning if you've already applied.
 - **Picks the right resume.** Keep up to 10 resumes. Zipply scores all of them against each job and suggests the best one, with what the others are missing.
 - **Shows scores while you browse.** On LinkedIn and Indeed, a small score appears next to each job you open, so you can skip bad fits early.
@@ -26,7 +26,7 @@ Built by [Maazin Shaikh](https://www.linkedin.com/in/maazin-shaikh).
 
 - **It never clicks Submit** or Next. You review and send every application yourself.
 - **It never guesses sensitive answers.** Work authorization, sponsorship, salary and demographic questions are filled only from answers you saved. Otherwise they're left empty and flagged. Consent checkboxes are never ticked.
-- **It never sends your personal details to an AI service.** The free cloud AI sees field labels and a profile with your name, contact details, salary and demographic answers removed.
+- **You control cloud AI.** Choose **On-device AI only** under Connections to keep prompts on this device. The cloud filter removes recognized contact details, but writing samples and job history can still identify you.
 - **It doesn't cost anything.** No subscription and no server. Your data stays in your browser and your own Google account.
 
 ## Contents
@@ -91,7 +91,7 @@ Chrome will say Zipply can "read and change all your data on all websites". That
 Everything here is on the **Profile** page. To get back to it, right-click the Zipply icon and choose **Profile**, or use the gear in the side panel. Changes save automatically.
 
 1. **Drop in your resume** at the top of the page. Zipply reads it in your browser and fills in your basics, experience, education and skills. Check them over and fix anything it misread.
-2. **Standard answers.** Answer the questions most applications ask: work authorization, sponsorship, willingness to relocate, start date, salary expectation, and the optional demographic questions. Zipply only ever fills these from what you enter here.
+2. **Standard answers.** Answer the questions most applications ask: work authorization, sponsorship, willingness to relocate, start date, salary expectation, and the optional demographic questions. Select the country where your work authorization and sponsorship answers apply, including after an upgrade. A blank country, conflicting countries or unfamiliar wording leaves those questions for manual review. Your home address is never treated as work permission.
 3. **Resumes.** Add up to 10 versions and give each a short tag, like "Data" or "Frontend". The tag is how Zipply refers to them when it picks the best one for a job. Each resume also gets an **ATS read** grade showing whether hiring software can read it. Click the grade for the details.
 4. **Filters** (optional). Set the scores that count as Apply and Maybe, your minimum salary, and the locations you'd work in. You can also list companies and words that rule a job out.
 5. **Writing samples** (optional). Paste two or three answers you've written yourself. AI drafts will copy your style: sentence length, tone and word choice.
@@ -160,8 +160,8 @@ Skip is advice. It never stops you from filling an application.
 
 ### Apply
 
-- **From a job posting:** press **Fill the application when it opens**, then click the site's Apply button. The form fills as soon as it loads, in the same tab or a new one.
-- **On an application form:** press **Fill this page**.
+- **From a job posting:** press **Fill the application when it opens**, then click the site's Apply button. Check the destination shown in the panel before arming. For five minutes, a form on this posting or its identified Apply link can fill in this tab or a new one. For an unfamiliar destination, press **Fill this page** on the actual application.
+- **On an application form:** press **Fill this page**. Existing answers stay in place. Use **Replace** beside a skipped answer to use your profile value for that field. **Undo last fill** pauses autofill and restores unchanged native controls on this page. Later edits are kept. Review custom widgets and any rows the site added separately.
 
 The panel then lists every field:
 
@@ -170,7 +170,7 @@ The panel then lists every field:
 - **Gray:** skipped, with the reason.
 - **Red:** required but still empty.
 
-Click any row to jump to that field. Multi-step applications keep filling as you move through the steps.
+Click any row to jump to that field. Recognized steps of the same application keep filling. If Zipply cannot verify a new step, press Fill again.
 
 When **Draft open-ended answers while filling** is on (under **Connections**), application questions like "Why do you want to work here?" get a draft. Zipply doesn't write cover letters: a cover letter box is left for you. Drafts are marked **Draft**, and Zipply flags any claim it couldn't find in your profile.
 
@@ -234,7 +234,7 @@ Zipply notices the new build and reloads itself within about a minute, or as soo
 
 - **Your data stays with you.** Your profile, resumes and Gemini key are stored in your browser and encrypted with AES-GCM. With a passphrase, the encryption key is derived from it and kept only in memory.
 - **What it does on websites.** Zipply runs on every site because applications can be anywhere. On each page it does one quick check for signs of a job application. Pages that don't look like one get nothing more: no reading of forms and no messages sent. Gmail, Google Docs, Drive, Calendar, Meet, YouTube and Google sign-in pages are skipped entirely.
-- **What the AI sees.** Gemini's free tier may use prompts to improve Google's products, so nothing personal goes to it. Field mapping sends labels only. Drafts use a profile with your name, contact details, address, salary and demographic answers removed. Your resume text and email content go only to Gemini Nano on your own computer, unless you turn on **Let Gemini's free API classify unclear emails**.
+- **What the AI sees.** With a Gemini key, prompts may include field labels and options, the posting, work and education history, writing samples and previous drafts. Cloud prompts are filtered for known profile details, phone numbers, links and email addresses. Filtering cannot guarantee anonymity. Review the text before approving bullet rewrites. Raw resume parsing runs locally. Unclear emails can go to Gemini only with the separate email fallback enabled. **On-device AI only** overrides all cloud AI settings, including the email fallback.
 - **What Google access it has.** Zipply can only see the files it created in your Drive. Gmail access is read-only, and only the resulting status and date are kept from each email. Sign-in tokens are handled by Chrome and never stored by Zipply.
 - **Where it connects.** The built extension can only connect to Google's sign-in, Sheets, Gmail and Gemini addresses.
 - **You're in control.** Export everything or delete everything under **Privacy and data**.
@@ -246,7 +246,7 @@ Zipply notices the new build and reloads itself within about a minute, or as soo
 
 1. **Site adapters.** Workday, iCIMS, Greenhouse, Lever, Ashby and Oracle Recruiting Cloud each have a module that knows their form markup, including Workday's repeating work-history and education sections and Oracle's yes/no buttons and dropdowns.
 2. **Rules for any other form.** Each field is compared with each profile item using the field's autocomplete hint, label, aria-label, name, id, placeholder and nearby text, plus a dictionary of synonyms ("Surname" means "Last name"). All fields are matched at once, so two fields can't both claim your phone number.
-3. **AI mapping** for anything still unclear. It sees labels only and can answer only with a profile field name; your values are filled in locally.
+3. **AI mapping** for anything still unclear. It sees labels and options and can answer only with a profile field name; your values are filled in locally.
 4. **Drafts** for open-ended questions, if you turned on AI. They lead with the answer, give one real example tied to what the posting asks for, and avoid stock phrases. A second check flags anything your profile doesn't support.
 
 Values are entered the way a person types them, so React, Angular and Workday's validation all register them.
