@@ -194,6 +194,15 @@ test('Logs a submitted application and shows it waiting for the sheet', async ()
   await page.goto('https://boards.greenhouse.io/globex/jobs/4012345/confirmation')
   await expect(opts.getByText('1 change saved locally')).toBeVisible({ timeout: 15_000 })
   await expect(opts.locator('#connections')).toContainText('Globex: Data Analyst I')
+  await opts.goto(`chrome-extension://${extId}/src/options/index.html#applications`)
+  await opts.getByRole('button', { name: /Data Analyst.*Globex/ }).click()
+  await expect(opts.getByText('Last attached by Zipply · resume.pdf')).toBeVisible()
+  await expect(opts.getByLabel('Confirmed resume used')).toHaveValue('')
+  await expect(opts.getByText('Results by resume')).toHaveCount(0)
+  await opts.getByRole('button', { name: 'Use this filename' }).click()
+  await expect(opts.getByLabel('Confirmed resume used')).toHaveValue('resume.pdf')
+  await opts.getByRole('button', { name: 'Save changes' }).click()
+  await expect(opts.getByText('Results by resume')).toBeVisible()
   await opts.close()
   await page.close()
 })
@@ -585,6 +594,11 @@ test('Ranks all your resumes for a job and suggests the best', async () => {
   const rows = panel.getByTestId('resume-ranking').locator('li button')
   await expect(rows).toHaveCount(2, { timeout: 15_000 })
   await expect(rows.first()).toContainText('resume.pdf')
+  const explanation = panel.locator('details').filter({ has: panel.locator('summary', { hasText: 'How this resume scored' }) })
+  await explanation.locator('summary').click()
+  await expect(explanation).toContainText('Skills used in examples · 25% weight')
+  await expect(explanation).toContainText('Required')
+  await expect(explanation).toContainText('SQL')
   await expect(rows.first()).toHaveAttribute('aria-pressed', 'true')
   await expect(rows.nth(1)).toContainText(/missing .*(SQL|Python|Tableau)/)
   await rows.nth(1).click()
@@ -1172,11 +1186,15 @@ test('Thin posting keeps the chosen resume and local log across reload, dashboar
     await opts.getByText('Saved job description').click()
     await expect(opts.getByText(description, { exact: true })).toBeVisible()
     await opts.getByLabel('Application status').selectOption('Interview')
+    await expect(opts.getByLabel('Confirmed resume used')).toHaveValue('')
+    await opts.getByLabel('Confirmed resume used').fill('actual.pdf')
     await opts.getByLabel('Private notes').fill('Bring examples')
     await opts.getByLabel('Follow up on').fill('2025-01-01')
     await opts.getByRole('button', { name: 'Save changes' }).click()
     await expect(row).toContainText('Interview')
     await opts.reload()
+    await opts.getByText('Results by resume').click()
+    await expect(opts.getByText(/actual.pdf · 1 of 1/)).toBeVisible()
     await search.fill('Bring examples')
     await opts.getByLabel('Filter by status').selectOption('Interview')
     await opts.getByLabel(/Follow-ups due/).check()
@@ -1279,4 +1297,56 @@ test('Review AI choices and drafts before insertion in a narrow dark panel', asy
   await expect(page.locator('#team')).toHaveValue('')
   await panel.getByText('Undo last fill').click()
   await expect(page.locator('textarea')).toHaveValue('')
+})
+
+const platforms = [
+  { name: 'Ashby', url: 'https://jobs.ashbyhq.com/globex/123/application', fixture: 'ashby.html',
+    values: { '#_systemfield_name': 'Ada Lovelace', '#_systemfield_email': 'ada@example.com', '#_systemfield_linkedin': 'https://linkedin.com/in/ada', '#_systemfield_resume': '', '#cover': '' } },
+  { name: 'Workday', url: 'https://globex.wd1.myworkdayjobs.com/en-US/jobs/job/Analyst_123/apply', fixture: 'workday.html',
+    values: { '#fn': 'Ada', '#ln': 'Lovelace', '#jt1': 'Data Analyst Intern', '#co1': 'Acme Corp',
+      '[aria-label="From"] [aria-label="Month"]': '05', '[aria-label="To"] [aria-label="Year"]': '2025' } },
+  { name: 'Oracle', url: 'https://globex.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/123/apply', fixture: 'oracle.html',
+    values: { '#firstName-7': 'Ada', '#lastName-8': 'Lovelace', '#email-9': 'ada@example.com', '#country-10': 'United States', '#honey-pot-1': '' } },
+  { name: 'iCIMS', url: 'https://careers-globex.icims.com/jobs/123/analyst/apply', fixture: 'icims.html',
+    values: { '#first': 'Ada', '#last': 'Lovelace', '#mail': 'ada@example.com', '#city': 'Tampa', '#consent': 'on' } },
+]
+for (const platform of platforms) {
+  test('Adapter benchmark · ' + platform.name, async () => {
+    const page = await context.newPage()
+    if (platform.name === 'Workday') await page.route(platform.url.replace('/apply', ''), r => r.fulfill({ contentType: 'text/html', body: '<h1>Analyst</h1>' }))
+    if (platform.name === 'Oracle') await page.route('**/hcmRestApi/**', r => r.fulfill({ json: { items: [{ Title: 'Analyst' }] } }))
+    await page.route(platform.url, r => r.fulfill({ contentType: 'text/html', body: readFileSync(join(FIX, platform.fixture), 'utf8') }))
+    await page.goto(platform.url)
+    const id = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id!, platform.url)
+    const panel = await context.newPage()
+    await panel.goto(`chrome-extension://${extId}/src/sidepanel/index.html?tabId=${id}`)
+    await panel.getByRole('button', { name: 'Fill this page' }).click()
+    await expect(panel.getByText(/of \d+ filled/)).toBeVisible({ timeout: 15000 })
+    for (const [selector, value] of Object.entries(platform.values)) {
+      await expect(page.locator(selector)).toHaveValue(value, { timeout: 12000 })
+    }
+    if (platform.name === 'iCIMS') await expect(page.locator('#consent')).not.toBeChecked()
+    if (platform.name === 'Workday') await expect(page.locator('[data-automation-id="countryDropdown"]')).toHaveText('United States of America')
+    if (platform.name === 'Oracle') await expect(page.getByRole('radiogroup', { name: /legally authorized/ }).getByRole('radio', { name: 'Yes' })).toHaveAttribute('aria-checked', 'true')
+  })
+}
+
+test('Rejected uploads, cleared answers and paste-in text are left for review', async () => {
+  const page = await context.newPage()
+  const url = 'https://boards.greenhouse.io/globex/jobs/4012345'
+  const body = readFileSync(join(FIX, 'greenhouse.html'), 'utf8').replace('</form>', `
+    <label>Paste resume<textarea id="resume_text"></textarea></label>
+    <label>Cover letter<input id="cover_letter" type="file"></label>
+    <script>
+      document.querySelector('#resume').onchange = e => { e.target.value = '' }
+      document.querySelector('#first_name').onchange = e => { e.target.value = '' }
+    </script></form>`)
+  await page.route(url, r => r.fulfill({ contentType: 'text/html', body }))
+  await page.goto(url)
+  await expect.poll(() => worker.evaluate(async () => Object.keys(await chrome.storage.session.get(null)).some(k => k.startsWith('frames:')))).toBe(true)
+  const id = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id!, url)
+  const { reports } = await worker.evaluate(async id => chrome.tabs.sendMessage(id, { type: 'fill', resumeId: null }, { frameId: 0 }), id)
+  for (const key of ['firstName', 'resume']) expect(reports.find((r: { key: string }) => r.key === key)).toMatchObject({ status: 'skipped' })
+  for (const selector of ['#resume', '#cover_letter', '#resume_text']) await expect(page.locator(selector)).toHaveValue('')
+  expect(await worker.evaluate(async id => (await chrome.storage.session.get('job:' + id))['job:' + id]?.attachment, id)).toBeUndefined()
 })

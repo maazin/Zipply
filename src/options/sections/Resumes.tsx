@@ -1,3 +1,4 @@
+import { MatchEvidence } from '@/ui/MatchEvidence'
 import { useCallback, useEffect, useState } from 'react'
 import type { AtsReport, ResumeMeta } from '@/shared/types'
 import { atsReport } from '@/core/score/atsCheck'
@@ -126,19 +127,20 @@ function CompareJob({ count }: { count: number }) {
       </div>
       {result && best && (
         <div className="mt-4 flex flex-col gap-3">
+          <MatchEvidence match={best} />
           <ResumeRanking comparison={result.comparison} />
           {(best.canAdd.length > 0 || best.realGap.length > 0) && (
             <div className="flex flex-col gap-2 rounded-lg bg-sunken p-3">
               <div className="text-xs font-medium">For {best.tag || best.name}</div>
               {best.canAdd.length > 0 && (
                 <div>
-                  <div className="text-xs text-muted">Can add (you have these)</div>
+                  <div className="text-xs text-muted">Found in your other materials</div>
                   <div className="mt-1 flex flex-wrap gap-1">{best.canAdd.map((k) => <Chip key={k} tone="warn">{k}</Chip>)}</div>
                 </div>
               )}
               {best.realGap.length > 0 && (
                 <div>
-                  <div className="text-xs text-muted">Real gaps (not in your profile)</div>
+                  <div className="text-xs text-muted">Not found in your materials</div>
                   <div className="mt-1 flex flex-wrap gap-1">{best.realGap.map((k) => <Chip key={k}>{k}</Chip>)}</div>
                 </div>
               )}

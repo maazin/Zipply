@@ -7,8 +7,8 @@ export const lever: Adapter = {
   hosts: /(^|\.)lever\.co$/,
   detect: (url) => url.hostname === 'jobs.lever.co' || url.hostname.endsWith('.lever.co'),
 
-  explicit: (fields) =>
-    mapBy(
+  explicit: (fields) => {
+    const mapped = mapBy(
       fields,
       [
         [/^name$/, 'fullName'],
@@ -27,7 +27,15 @@ export const lever: Adapter = {
         [/^eeo\[disability\]$/, 'disability'],
       ],
       (c) => c.desc.name,
-    ),
+    )
+    // Only a direct request for GPA. Thresholds and scale conversions need review.
+    for (const { desc } of fields) {
+      if ((desc.kind === 'text' || desc.kind === 'number') && /^what (?:is|was|is\/was) your (?:cumulative )?gpa\s*[?*✱\s]*$/i.test(desc.label)) {
+        mapped.set(desc.zid, 'gpa')
+      }
+    }
+    return mapped
+  },
 
   async posting(doc, url) {
     // jobs.lever.co/{company}/{uuid}[/apply]

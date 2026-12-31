@@ -16,6 +16,9 @@ export interface JobContext {
   ats: AtsName
   resumeId: string | null
   resumeTag: string
+  recommendedTag?: string
+  /** Historical attachment only. A site can replace it before submission. */
+  attachment?: { id: string; name: string; addedAt: number }
   manualResume?: boolean
   match: MatchResult | null
   verdict: VerdictResult | null
@@ -94,7 +97,7 @@ export type ContentToBg =
   | { type: 'submit:confirmed'; ats: AtsName; url: string; posting: Posting | null }
   | { type: 'quality:corrected' }
   | { type: 'quality:approved'; ats: AtsName }
-  | { type: 'fill:done'; reports: FieldReport[]; auto: boolean; ats: AtsName; posting: Posting | null }
+  | { type: 'fill:done'; attachedId?: string; reports: FieldReport[]; auto: boolean; ats: AtsName; posting: Posting | null }
   | { type: 'score:posting'; posting: Posting }
   /** Field states changed after a fill (you edited something); not a fill. */
   | { type: 'job:seen'; posting: Posting }

@@ -569,3 +569,23 @@ describe('SmartRecruiters (fields inside web components)', () => {
     vi.unstubAllGlobals()
   })
 })
+
+it('does not mix a user-entered Workday month with a different year', async () => {
+  load('workday.html', 'https://globex.wd5.myworkdayjobs.com/en-US/careers/job/Analyst_R-100/apply')
+  document.querySelector<HTMLButtonElement>('[data-automation-id="add-button"]')!.click()
+  document.querySelector<HTMLInputElement>('[aria-label="From"] [aria-label="Month"]')!.value = '03'
+  const input = ctx()
+  input.profile.work = input.profile.work.slice(0, 1)
+  const reports = await fillPage(workday, input, document)
+  expect(val('[aria-label="From"] [aria-label="Month"]')).toBe('03')
+  expect(val('[aria-label="From"] [aria-label="Year"]')).toBe('')
+  expect(reports.find(r => r.label === 'Work 1: From')?.status).toBe('skipped')
+}, 15000)
+
+it('leaves two explicit resume controls for manual attachment', async () => {
+  document.body.innerHTML = '<label>Resume<input type="file" id="resume"></label><label>Resume<input type="file" name="resume"></label>'
+  const adapter = pickAdapter(new URL('https://boards.greenhouse.io/globex/jobs/123'), document)
+  const reports = await fillPage(adapter, ctx(), document)
+  expect(reports).toHaveLength(2)
+  expect(reports.every(r => r.status === 'skipped' && r.reason?.includes('Multiple resume fields'))).toBe(true)
+})

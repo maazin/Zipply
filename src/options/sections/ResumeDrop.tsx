@@ -82,13 +82,15 @@ export function ResumeDrop({ profile, update }: { profile: Profile; update: Upda
     setError('')
     try {
       setBusy('Reading your resume…')
-      const { content, data, mime } = await readResumeFile(file)
+      const { content, data, mime, links } = await readResumeFile(file)
       if ((await listResumes()).length < MAX_RESUMES) {
         await saveResume({ name: file.name, tag: '', mime, size: file.size, content, data })
         window.dispatchEvent(new Event('zipply:resumes'))
       }
       const rules = parseResume(content.text)
       setBusy('Structuring fields on this device…')
+      if (!rules.links.linkedin && links.linkedin) rules.links.linkedin = links.linkedin
+      if (!rules.links.github && links.github) rules.links.github = links.github
       const nano = await structureWithNano(content.text)
       const data2 = combine(rules, nano)
       setParsed({ data: data2, usedNano: Boolean(nano) })

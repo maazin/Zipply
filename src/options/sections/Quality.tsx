@@ -29,6 +29,10 @@ export function Quality() {
         <p className="mb-1 flex justify-between text-sm"><span>{platform}</span>
           <span className="tabular-nums">{row.filled} of {row.seen} · {Math.round(100 * row.filled / row.seen)}%</span></p>
         <progress aria-label={platform} value={row.filled} max={row.seen} className="block h-2 w-full accent-accent" />
+        <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted">
+          {!!row.required && <span>{row.missing ?? 0} of {row.required} required fields left empty after autofill</span>}
+          {!!row.fileAttempts && <span>{row.attached ?? 0} of {row.fileAttempts} resume attachments accepted by the file input</span>}
+        </div>
       </div>)}
       <p className="text-xs text-muted">Coverage counts fields attempted on each fill. Corrections count the first edit to a filled field. Mark unexpected answers in the panel. Restoring the status before a Gmail update counts as a reversal.</p>
     </div>}

@@ -6,16 +6,17 @@
  * (keyword_in_text). License: Apache-2.0. Modified: translated to TypeScript;
  * keywords come from a skills dictionary instead of an LLM pipeline; required
  * terms count double; seniority words ("Junior", "II") are left out of the title
- * match; missing keywords are split into "Can add" and "Real gap" and only
- * "Can add" terms become tips.
+ * match. Zipply also scores examples of skill use and distinguishes
+ * terms seen in other materials from terms missing everywhere.
  */
 import type { MatchResult, Profile } from '@/shared/types'
 import { extractKeywords, hasSkill, skillDef, type Keyword } from './keywords'
+import { assessSkills } from './evidence'
 import { byFit } from './compare'
 
-// Required skills count double in weightedMatch. Don't credit the same skills
-// twice, or give points for layout and date styles unrelated to the role.
-export const WEIGHTS = { keywordMatch: 0.8, titleMatch: 0.2 }
+// Required skills count double within coverage and examples. Formatting
+// remains a separate readability check. These are Zipply's own weights.
+export const WEIGHTS = { keywordMatch: 0.6, examples: 0.25, titleMatch: 0.15 }
 
 // Section heading patterns (Resume-Matcher's _SECTION_PATTERNS).
 export const SECTION_PATTERNS: Record<'summary' | 'experience' | 'education' | 'skills', string[]> = {
@@ -95,42 +96,14 @@ export function titleMatch(jobTitle: string, resumeText: string, headline = ''):
   const lines = resumeText.split(/\n+/).map((l) => l.trim()).filter(Boolean)
   const top = [headline, ...lines.slice(0, 3)].join(' ')
   const summaryAt = lines.findIndex((l) => l.length < 40 && SECTION_PATTERNS.summary.some((p) => l.toLowerCase().includes(p)))
-  const summary = summaryAt >= 0 ? lines.slice(summaryAt + 1, summaryAt + 6).join(' ') : ''
+  const summary = summaryAt >= 0 ? lines.slice(summaryAt + 1, summaryAt + 6).join(' ').split(/\b(?:experience|education|skills|projects)\b/i)[0] : ''
   const phrase = want.join(' ')
-  if (titleWords(top).join(' ').includes(phrase)) return 100
-  if (titleWords(summary).join(' ').includes(phrase)) return 75
+  const containsTitle = (text: string) => (' ' + titleWords(text).join(' ') + ' ').includes(' ' + phrase + ' ')
+  if (containsTitle(top)) return 100
+  if (lines.slice(3).some(line => line.length < 110 && containsTitle(line) && !summary.includes(line))) return 85
+  if (containsTitle(summary)) return 75
   const have = new Set(titleWords(`${top} ${summary}`))
   return (want.filter((w) => have.has(w)).length / want.length) * 50
-}
-
-function weightedMatch(keywords: Keyword[], text: string): { pct: number; matched: Keyword[]; missing: Keyword[] } {
-  let total = 0
-  let got = 0
-  const matched: Keyword[] = []
-  const missing: Keyword[] = []
-  for (const k of keywords) {
-    // Required terms count double; generic ones ("Agile") count less than tools.
-    const w = (k.tier === 'required' ? 2 : 1) * (skillDef(k.term)?.weight ?? 1)
-    total += w
-    if (hasSkill(skillDef(k.term) ?? k.term, text)) {
-      got += w
-      matched.push(k)
-    } else missing.push(k)
-  }
-  return { pct: total ? (got / total) * 100 : 0, matched, missing }
-}
-
-/** Resume-Matcher's _compute_skills_coverage: technical required + preferred skills present. Null with none to cover. */
-function skillsCoverage(keywords: Keyword[], text: string, profileSkills: string[]): number | null {
-  const jd = keywords.filter((k) => k.tech && k.tier !== 'other')
-  const pool = jd.length ? jd : keywords.filter((k) => k.tech)
-  if (!pool.length) return null
-  const listed = new Set(profileSkills.map((s) => s.toLowerCase()))
-  let matched = 0
-  for (const k of pool) {
-    if (listed.has(k.term.toLowerCase()) || hasSkill(skillDef(k.term) ?? k.term, text)) matched++
-  }
-  return Math.min(100, (matched / pool.length) * 100)
 }
 
 /** All the text we know about you, outside the resume being scored. */
@@ -144,15 +117,16 @@ export function profileText(p: Profile): string {
   ].join('\n')
 }
 
-function recommendations(kw: number, sk: number, sec: number, title: number | null, dates: number | null, canAdd: string[], realGap: string[]): string[] {
+function recommendations(kw: number, sk: number, sec: number, title: number | null, dates: number | null, canAdd: string[], realGap: string[], mentions: string[]): string[] {
   const tips: string[] = []
-  if (canAdd.length) tips.push(`You have these but this resume doesn't say so: ${canAdd.slice(0, 5).join(', ')}.`)
+  if (mentions.length) tips.push(`If you used ${mentions.slice(0, 3).join(', ')} in a job or project, describe what you did and the result.`)
+  if (canAdd.length) tips.push(`Check these terms from your profile or other resumes: ${canAdd.slice(0, 5).join(', ')}.`)
   if (sk < 60 && canAdd.length) tips.push('Move the tools you already use into the Skills section, using the posting’s wording.')
   if (title !== null && title < 50) tips.push('Put the job’s title, or the closest one you can honestly claim, in the headline at the top.')
   if (sec < 80) tips.push('Make sure the resume has Summary, Experience, Education and Skills headings, and your email or phone.')
   if (dates !== null && dates < 80) tips.push('Write every date the same way (for example "May 2025").')
   if (kw >= 80 && sk >= 80) tips.push('Strong keyword fit. Quantify a few achievements with numbers.')
-  if (!tips.length && realGap.length) tips.push('The gaps are real ones. Mention related experience in your answers rather than adding terms you don’t have.')
+  if (!tips.length && realGap.length) tips.push('Some terms were absent from your materials. Mention related work if you have it.')
   if (!tips.length) tips.push('This resume is well aligned with the posting.')
   return tips.slice(0, 3)
 }
@@ -171,19 +145,25 @@ export interface ScoreInput {
 
 export function computeMatch(input: ScoreInput): MatchResult {
   const keywords = input.keywords ?? extractKeywords(input.posting)
-  const { pct, matched, missing } = weightedMatch(keywords, input.resumeText)
-  const kw = keywords.length ? Math.min(100, Math.max(0, pct)) : null
-  const sk = skillsCoverage(keywords, input.resumeText, [])
+  const { coverage: kw, examples, evidence } = assessSkills(keywords, input.resumeText)
+  const matched = evidence.filter(e => e.level !== 'missing')
+  const missing = evidence.filter(e => e.level === 'missing')
+  const tech = keywords.filter(k => k.tech)
+  const qualified = tech.filter(k => k.tier !== 'other')
+  const pool = qualified.length ? qualified : tech
+  const hits = new Set(matched.map(e => e.term))
+  const sk = pool.length ? 100 * pool.filter(k => hits.has(k.term)).length / pool.length : null
   const title = titleMatch(input.jobTitle ?? '', input.resumeText)
   const sec = sectionCompleteness(input.resumeText)
   const dates = dateConsistency(input.resumeText)
   // Resume-Matcher's compute_ats_score: a weighted mean over the parts that could be measured.
   const parts: [number | null, number][] = [
     [kw, WEIGHTS.keywordMatch],
+    [examples, WEIGHTS.examples],
     [title, WEIGHTS.titleMatch],
   ]
   const measured = parts.filter((p): p is [number, number] => p[0] !== null)
-  const overall = !kw && !title ? 0 : measured.reduce((sum, [v, w]) => sum + v * w, 0) / measured.reduce((sum, [, w]) => sum + w, 0)
+  const overall = kw == null ? 0 : measured.reduce((sum, [v, w]) => sum + v * w, 0) / measured.reduce((sum, [, w]) => sum + w, 0)
 
   const elsewhere = [profileText(input.profile), ...(input.otherResumeTexts ?? [])].join('\n')
   const listed = new Set(input.profile.skills.map((s) => s.toLowerCase()))
@@ -197,6 +177,8 @@ export function computeMatch(input: ScoreInput): MatchResult {
   return {
     resumeId: input.resumeId,
     score: Math.round(overall),
+    evidence,
+    exampleMatch: Math.round(examples ?? 0),
     keywordMatch: Math.round(kw ?? 0),
     skillsCoverage: Math.round(sk ?? 0),
     sectionCompleteness: Math.round(sec),
@@ -206,7 +188,7 @@ export function computeMatch(input: ScoreInput): MatchResult {
     matched: matched.map((k) => k.term),
     canAdd,
     realGap,
-    tips: recommendations(kw ?? 0, sk ?? 0, sec, title, dates, canAdd, realGap),
+    tips: recommendations(kw ?? 0, sk ?? 0, sec, title, dates, canAdd, realGap, matched.filter(e => e.level === 'mention').map(e => e.term)),
   }
 }
 

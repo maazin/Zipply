@@ -1,4 +1,5 @@
 import { LayoutList, Settings2, Undo2 } from 'lucide-react'
+import { MatchEvidence } from '@/ui/MatchEvidence'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppliedEntry, FieldReport, Posting, Profile, ResumeMeta, Settings, StatusEvent, UnmatchedEmail } from '@/shared/types'
 import type { AiText, Proposal, FrameInfo, JobContext, LogResult, ScanResult } from '@/shared/messages'
@@ -246,7 +247,7 @@ export function App() {
     send({
       type: 'job:set',
       tabId: tab.id,
-      job: { posting, ats, resumeId, manualResume, resumeTag: tag, match, verdict, redFlags: checks?.redFlags ?? null, applied: checks?.applied ?? null },
+      job: { posting, ats, resumeId, manualResume, resumeTag: tag, recommendedTag: checks?.best?.tag || checks?.best?.name, match, verdict, redFlags: checks?.redFlags ?? null, applied: checks?.applied ?? null },
     }).catch(() => undefined)
   }, [tab?.id, posting, ats, resumeId, manualResume, match, verdict, checks, resumes])
 
@@ -581,6 +582,7 @@ function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: Check
         </div>
       )}
 
+      <MatchEvidence match={match} />
       {showAts && (
         <ul className="mt-3 flex flex-col gap-1 border-t border-line pt-3 text-[13px]">
           {match.ats.checks.map((c) => (
@@ -603,13 +605,13 @@ function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: Check
           {!!match.requiredMissing?.length && <p className="text-xs text-warn">Required skills missing from this resume · {match.requiredMissing.join(', ')}</p>}
           {match.canAdd.length > 0 && (
             <div>
-              <Label>Can add · you have these</Label>
+              <Label>Found in your other materials</Label>
               <div className="mt-1.5 flex flex-wrap gap-1">{match.canAdd.map((k) => <Chip key={k} tone="warn">+ {k}</Chip>)}</div>
             </div>
           )}
           {match.realGap.length > 0 && (
             <div>
-              <Label>Real gaps · not in your profile</Label>
+              <Label>Not found in your materials</Label>
               <div className="mt-1.5 flex flex-wrap gap-1">{match.realGap.map((k) => <Chip key={k} dashed>{k}</Chip>)}</div>
             </div>
           )}

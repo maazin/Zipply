@@ -158,13 +158,17 @@ Open the side panel by clicking the Zipply icon, or press `Alt+Shift+F`.
 
 On LinkedIn and Indeed, open any job and a small score appears next to its title and on its card in the list, for example **78 · Apply · Data**. That's the score, the verdict, and your best resume for it. Hover for the other resumes' scores. Only jobs you open are scored, and you can turn this off under **Connections**.
 
+### Confirm the submitted resume
+
+Open a job in **Applications**. Zipply keeps recommendations, selections and the last observed attachment separate from the submitted filename. Enter the actual filename under **Confirmed resume used** and save. Clear a confirmed filename to mark it unknown. Changes sync to the Resume used column when Sheets is connected. Only locally confirmed filenames count toward **Results by resume**. Older records and external changes remain unverified until confirmed here. Files with identical names share one group.
+
 ### Check a job before applying
 
 Open the panel on any job posting. You'll see:
 
 - **The verdict.** Apply, Maybe or Skip, with the reason. Click **Details** to see role fit, experience, work eligibility, job type, logistics and pay. Under Standard answers you can make selected preferences strict.
 - **Details to verify** include posted a long time ago, no salary range, a vague description, or you already applied for this title recently.
-- **The match score** for the selected resume, the skills you have that the resume doesn't mention (**Can add**), and the real gaps.
+- **The match score** measures the selected resume. Open **How this resume scored** for required, preferred and other terms. Examples are estimated from action words near skills. Repetition earns no extra credit. Other resumes and the profile can suggest missing terms but never increase this score. The weights are Zipply’s own estimates. They have not been calibrated against hiring outcomes.
 - **Your resumes, ranked** for this job, with a line on why the best one wins. Click another resume to use it instead.
 
 Skip is advice. It never stops you from filling an application.
@@ -189,7 +193,7 @@ Written drafts show whether the profile check completed, flagged unsupported cla
 
 ### Check fill quality
 
-**Profile → Fill quality** is optional and local. It counts fields filled out of those attempted by platform, the first manual correction to a filled field, successful file attachments and elapsed time from opting in to the first successful fill. Select **Reveal → Mark unexpected** to count an unexpected fill. Restoring the previous status after an automatic Gmail match counts as a reversal. A normal stage change does not.
+**Profile → Fill quality** is optional and local. It counts fields filled out of those attempted by platform, the first manual correction to a filled field, required fields left empty, resume file input acceptance by platform and elapsed time from opting in to the first successful fill. Select **Reveal → Mark unexpected** to count an unexpected fill. Restoring the previous status after an automatic Gmail match counts as a reversal. A normal stage change does not.
 
 The statistics contain no answers, job names or URLs and are excluded from exports. Turning the switch off deletes them.
 
@@ -283,7 +287,7 @@ Scoring runs in your browser with no AI calls.
 
 | Check | How |
 | --- | --- |
-| Match score | 80% weighted keywords and 20% resume title. Without a title, keywords carry the full weight. Required skills count double. With fewer than three technical skills, Zipply shows **Need more job details** and still surfaces explicit blockers. Resume formatting is assessed separately. "JS" counts for "JavaScript", but "Java" never matches inside it. |
+| Match score | 60% weighted skill coverage, 25% examples of skill use and 15% title alignment. Without a title, coverage and examples carry about 71% and 29%. Required skills count double. With fewer than three technical skills, Zipply shows **Need more job details** and still surfaces explicit blockers. Resume formatting is assessed separately. "JS" counts for "JavaScript", but "Java" never matches inside it. |
 | Can add / Real gap | A missing skill is **Can add** if it's in your profile or another resume, otherwise a **Real gap**. |
 | Verdict | Role fit, level, logistics and pay. **Apply** at 65+ with nothing failing, **Maybe** at 45 to 64 or with one warning, **Skip** below 45 or on a dealbreaker, such as no sponsorship when you need it or a blocked company. Thresholds are editable under **Filters**. |
 | Best resume | The highest score wins. A tie goes to the resume covering more of the posting. Within 3 points is called a close call. |
@@ -296,7 +300,7 @@ Scoring runs in your browser with no AI calls.
 <details>
 <summary>How applications are tracked</summary>
 
-Each submission adds a row with the date, company, job title, location, job ID, site, posting link, the resume you used, the match score, verdict, red flags and status. Duplicates are skipped. Submissions are detected by the site's confirmation page, so a failed submit isn't logged. If Google can't be reached, rows wait in a queue and retry on their own.
+Each submission adds a row with the date, company, job title, location, job ID, site, posting link, the confirmed resume if known, the match score at logging, verdict, red flags and status. Duplicates are skipped. Submissions are detected by the site's confirmation page, so a failed submit isn't logged. If Google can't be reached, rows wait in a queue and retry on their own.
 
 The **Dashboard** tab uses plain spreadsheet formulas: applications per week with a chart, an activity calendar, a status funnel, response and interview rates, days to first reply, results by verdict, and stale applications.
 
@@ -336,7 +340,7 @@ Local search uses [Fuse.js](https://github.com/krisk/Fuse) and CSV export uses [
 
 Zipply builds on these open-source projects. Thank you to their authors.
 
-- [Resume-Matcher](https://github.com/srbhr/Resume-Matcher) by srbhr (Apache-2.0): match score formula, whole-word keyword matching and section completeness.
+- [Resume-Matcher](https://github.com/srbhr/Resume-Matcher) by srbhr (Apache-2.0): original scoring approach, whole-word keyword matching and section completeness.
 - [career-ops](https://github.com/santifer/career-ops) by santifer (MIT): fit dimensions, apply threshold and posting-legitimacy signals.
 - [ai-job-search](https://github.com/MadsLorentzen/ai-job-search) by MadsLorentzen (MIT): ATS text-layer checks, Gmail status phrases and stale-application flags.
 - [Auto_job_applier_linkedIn](https://github.com/GodsScion/Auto_job_applier_linkedIn) by GodsScion (MIT): already-applied lookup, company blocklist and word filters.

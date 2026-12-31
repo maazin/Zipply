@@ -127,17 +127,23 @@ async function fillDate(block: HTMLElement, which: 'start' | 'end', ym: string, 
     const m = g.querySelector<HTMLInputElement>('[data-automation-id="dateSectionMonth-input"], input[aria-label*="Month" i]')
     const y = g.querySelector<HTMLInputElement>('[data-automation-id="dateSectionYear-input"], input[aria-label*="Year" i]')
     if (y) {
+      // Never pair an existing month with the year of a different job.
+      const monthValue = month(ym)
+      if (y.value || m?.value || edited(y) || (m && edited(m))) {
+        return y.value === ym.slice(0, 4) && (!m || !monthValue || m.value === monthValue)
+      }
       if (m && month(ym)) {
         history.date(m, month(ym))
         await humanPause()
       }
       history.date(y, ym.slice(0, 4))
-      return true
+      return y.value === ym.slice(0, 4) && y.validity.valid && (!m || !monthValue || (m.value === monthValue && m.validity.valid))
     }
     const single = g.querySelector<HTMLInputElement>('input')
     if (single) {
-      history.date(single, month(ym) ? `${month(ym)}/${ym.slice(0, 4)}` : ym.slice(0, 4))
-      return true
+      const expected = single.type === 'month' ? ym.slice(0, 7) : month(ym) ? `${month(ym)}/${ym.slice(0, 4)}` : ym.slice(0, 4)
+      history.date(single, expected)
+      return single.value === expected && single.validity.valid
     }
   }
   return false
@@ -190,7 +196,7 @@ async function fillBlock(
   for (const which of ['start', 'end'] as const) {
     if (which === 'end' && values.current) continue
     const ok = await fillDate(block, which, dates[which], history)
-    if (dates[which]) reports.push({ zid: '', label: `${prefix}: ${which === 'start' ? 'From' : 'To'}`, status: ok ? 'filled' : 'skipped', source: 'adapter', required: false, missing: false, reason: ok ? undefined : 'Date field not found' })
+    if (dates[which]) reports.push({ zid: '', label: `${prefix}: ${which === 'start' ? 'From' : 'To'}`, status: ok ? 'filled' : 'skipped', source: 'adapter', required: false, missing: false, reason: ok ? undefined : 'Check the date. It was missing, already edited or rejected.' })
   }
 }
 

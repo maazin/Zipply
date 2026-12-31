@@ -76,10 +76,28 @@ export function parseWork(lines: string[]): WorkEntry[] {
     if (cur && pending.length) cur.description += (cur.description ? '\n' : '') + pending.join('\n')
     pending = []
   }
-  for (const line of lines) {
+  // Two common PDF layouts put the employer row either above or below
+  // the dated title. Only pair it when the second column looks like a location.
+  const employerRow = (s = '') => s.match(/^([^|]+?)\s+\|\s+((?:[^|,]+,\s*[A-Z]{2}|Remote|Hybrid|On[- ]?site))$/i)
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
     const r = line.match(RANGE)
     if (r) {
       const before = line.replace(RANGE, '').replace(/[|,–—-]\s*$/, '').trim()
+      const datedTitle = before && /\|\s*$/.test(line.slice(0, r.index))
+      const above = datedTitle && employerRow(pending.at(-1))
+      const below = datedTitle && !above && employerRow(lines[i + 1])
+      const employer = above || below
+      if (employer) {
+        if (above) pending.pop()
+        else i++
+        flushToDescription()
+        const current = /present|current|now/i.test(r[2])
+        cur = { id: uid(), title: before.trim(), company: employer[1].trim(), location: employer[2].trim(),
+          start: parseDate(r[1]), end: current ? '' : parseDate(r[2]), current, description: '' }
+        out.push(cur)
+        continue
+      }
       const header = [...pending.slice(-2), before].filter(Boolean)
       const { title, company, location } = header.length >= 2 ? { ...splitTitleCompany(header[0]), ...pick2(header) } : splitTitleCompany(header[0] ?? '')
       const end = /present|current|now/i.test(r[2]) ? '' : parseDate(r[2])
@@ -127,7 +145,7 @@ export function parseEducation(lines: string[]): EducationEntry[] {
     }
     const d = line.match(DEGREE)
     if (d && !cur.degree) {
-      const full = d[0].trim()
+      const full = d[0].replace(RANGE, '').trim()
       const [deg, major] = full.split(/\s+in\s+|,\s*/i)
       cur.degree = deg.trim()
       cur.major = (major ?? '').replace(RANGE, '').trim()

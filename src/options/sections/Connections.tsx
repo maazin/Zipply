@@ -40,7 +40,7 @@ export function Connections() {
     // Logging and retries also happen while this page is already open.
     const sub = liveQuery(async () => (await db.queue.orderBy('createdAt').toArray()).map(q => {
       const job = q.payload as JobRecord
-      const label = q.op === 'append' ? job.company + ': ' + job.title : 'Status update'
+      const label = q.op === 'append' ? job.company + ': ' + job.title : q.op === 'resume' ? 'Resume correction' : 'Status update'
       return { id: q.id!, label, attempts: q.attempts, lastError: q.lastError }
     })).subscribe(setQueue)
     return () => sub.unsubscribe()

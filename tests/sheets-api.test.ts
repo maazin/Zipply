@@ -46,6 +46,10 @@ globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
   if (url.includes('fields=sheets.properties'))
     return json({ sheets: [{ properties: { sheetId: 0, title: 'Applications' } }, { properties: { sheetId: 1, title: 'Dashboard' } }] })
   if (url.includes('fields=spreadsheetId')) return getStatus === 200 ? json({ spreadsheetId: 'x' }) : json({ error: { message: 'nope' } }, getStatus)
+  if (url.endsWith('Applications!I2?valueInputOption=RAW') && method === 'PUT') {
+    sheetRows[1][8] = JSON.parse(String(init?.body)).values[0][0]
+    return json({})
+  }
   if (url.includes('/values/') && method === 'GET') return json({ values: sheetRows })
   return json({ error: { message: `unexpected ${method} ${url}` } }, 500)
 }) as typeof fetch
@@ -87,6 +91,26 @@ describe('ensureSheet', () => {
     sheetRows[0][12] = 'Interview'
     await refreshApplied()
     expect((await readTracker())[0].sync).toBe('synced')
+  })
+
+  it('keeps confirmation through stale refreshes, updates just the resume cell and distrusts external edits', async () => {
+    const { refreshApplied } = await import('@/background/sheets')
+    const { readTracker, editApplication } = await import('@/lib/tracker')
+    const { flushQueue } = await import('@/background/queue')
+    await ensureSheet({ create: true })
+    sheetRows = [['r1', '2026-01-02', 'Globex', 'Engineer', '', '10003', 'Other', '', 'Legacy', '83', 'Apply', '', 'Applied']]
+    await refreshApplied()
+    const row = (await readTracker()).find(r => r.appId === 'r1')!
+    expect(row.resumeConfirmed).toBeFalsy()
+    await editApplication(row, row.status, '', '', 'New.pdf')
+    expect((await refreshApplied()).find(r => r.appId === 'r1')).toMatchObject({ resumeConfirmed: true, resumeUsed: 'New.pdf' })
+    sheetRows.unshift(['Application ID'])
+    await flushQueue()
+    sheetRows.shift()
+    expect(sheetRows[0][8]).toBe('New.pdf')
+    expect((await refreshApplied()).find(r => r.appId === 'r1')?.resumeConfirmed).toBe(true)
+    sheetRows[0][8] = 'Different.pdf'
+    expect((await refreshApplied()).find(r => r.appId === 'r1')?.resumeConfirmed).toBeFalsy()
   })
 
   it('preserves the previous Gmail status across sync and counts only an actual reversal', async () => {

@@ -66,7 +66,7 @@ export function compareResumes(matches: Scored[]): ResumeComparison {
     why += second.edge.length ? `. ${second.label} covers ${list(second.edge)}, so pick the one that suits this role.` : '. Either works.'
   } else {
     why = `${name} scores ${second.behind} points above ${second.label}`
-    why += wins.length ? `: it covers ${list(wins)}.` : ': it fits the requested skills or title more closely.'
+    why += wins.length ? `: it covers ${list(wins)}.` : ': it scores higher on weighted skills, examples or title alignment.'
   }
   return { bestId: best.resumeId, close, why, rows }
 }

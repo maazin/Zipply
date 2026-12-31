@@ -102,8 +102,25 @@ describe('application identity and persistence', () => {
     expect(syncState(row, [queued])).toBe('pending')
     expect(syncState(row, [{ ...queued, state: 'failed' }])).toBe('failed')
     const [remote] = parseRows([toRow(payload).map(String)])
-    expect(remote.resumeUsed).toBe('Data')
+    expect(remote.resumeUsed).toBe('') // Selected only, never confirmed
     expect(syncState(remote, [{ ...queued, payload: rec() }])).toBe('synced')
+  })
+
+  it('only credits confirmed files and queues corrections separately from status', async () => {
+    await db.applied.put(entryFromRecord(rec()))
+    const [row] = await readTracker()
+    expect(row.resumeUsed).toBe('')
+    await editApplication(row, 'Interview', 'note', '', 'A.pdf')
+    const [first] = await readTracker()
+    expect(first).toMatchObject({ resumeUsed: 'A.pdf', resumeConfirmed: true })
+    await editApplication(first, 'Interview', 'note', '', 'B.pdf')
+    await expect(editApplication(first, 'Interview', 'note', '', 'stale.pdf')).rejects.toThrow('Resume changed')
+    const [second] = await readTracker()
+    expect(second.resumeUsed).toBe('B.pdf')
+    expect(exportCsv([second])).toContain('B.pdf')
+    await editApplication(second, 'Interview', 'note', '', '')
+    expect((await readTracker())[0]).toMatchObject({ resumeUsed: '', resumeConfirmed: false })
+    expect((await db.queue.toArray()).map(q => q.op).sort()).toEqual(['resume', 'status'])
   })
 
   it('keeps notes private across rekeying and coalesces offline status changes', async () => {

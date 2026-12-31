@@ -29,8 +29,8 @@ it('requires consent and discards all counters and late events when disabled', a
 
 it('counts only successful attachments and keeps the first success time and coverage per platform without values', async () => {
   await enableQuality(true)
-  const resume = { ...field, key: 'resume' as const }
-  await measure({ ats: 'Ashby', reports: [{ ...resume, status: 'skipped' }, { ...field, canReplace: true, status: 'skipped' }] })
+  const resume = { ...field, key: 'resume' as const, source: 'file' as const }
+  await measure({ ats: 'Ashby', reports: [{ ...resume, status: 'skipped', missing: true }, { ...field, canReplace: true, status: 'skipped' }] })
   expect((await quality())?.firstFillMs).toBeUndefined()
   await measure({ ats: 'Greenhouse', reports: [resume, { ...field, status: 'skipped', proposalId: 'private' }] })
   const first = await quality()
@@ -41,7 +41,7 @@ it('counts only successful attachments and keeps the first success time and cove
   const stats = await quality()
   expect(stats).toMatchObject({
     attachments: 1, firstFillMs: first!.firstFillMs,
-    coverage: { Ashby: { filled: 0, seen: 1 }, Greenhouse: { filled: 2, seen: 2 }, Other: { filled: 1, seen: 1 } },
+    coverage: { Ashby: { filled: 0, seen: 1, missing: 1, fileAttempts: 1 }, Greenhouse: { filled: 2, seen: 2, attached: 1, fileAttempts: 1 }, Other: { filled: 1, seen: 1 } },
   })
   expect(JSON.stringify(stats)).not.toMatch(/private|secret/i)
 })

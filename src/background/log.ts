@@ -26,7 +26,8 @@ export function recordFrom(job: Pick<JobContext, 'posting' | 'ats' | 'resumeTag'
     jobId: p.jobId,
     ats: job.ats,
     url: canonicalUrl(p.url),
-    resumeUsed: job.resumeTag,
+    // A selection, recommendation or attachment is not proof of submission.
+    resumeUsed: '',
     matchScore: thin ? '' : job.match?.score ?? '',
     verdict: thin && !job.verdict?.blockers.length ? '' : job.verdict?.verdict ?? '',
     redFlags: job.redFlags?.flags.join('; ') ?? '',
@@ -82,14 +83,16 @@ export async function logJob(job: JobContext, dateApplied?: string): Promise<Log
   // Logged later (from "Since last time"): the application date is when you filled it.
   const rec = recordFrom(job, job.filledAt && Date.now() - job.filledAt < 30 * 86_400_000 ? new Date(job.filledAt) : new Date())
   if (dateApplied) Object.assign(rec, { dateApplied, lastStatusChange: dateApplied })
-  return saveRecord(rec, job.posting.description)
+  return saveRecord(rec, job.posting.description, {
+    attachment: job.attachment, selectedTag: job.resumeTag, recommendedTag: job.recommendedTag,
+  })
 }
 
 /** Into the local cache, then the sheet (or the retry queue). */
-async function saveRecord(rec: JobRecord, description = ''): Promise<LogResult> {
+async function saveRecord(rec: JobRecord, description = '', files?: Pick<import('@/lib/tracker').Details, 'attachment' | 'selectedTag' | 'recommendedTag'>): Promise<LogResult> {
   const entry = entryFromRecord(rec)
   // Record locally first, so the already-applied check works even offline.
-  const detail = description ? await getKey().then(key => seal(key, { description, notes: '', followUp: '' })).catch(e => {
+  const detail = description || files ? await getKey().then(key => seal(key, { description, ...files, notes: '', followUp: '' })).catch(e => {
     if (e instanceof LockedError) return null
     throw e
   }) : null

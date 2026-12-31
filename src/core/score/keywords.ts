@@ -14,8 +14,8 @@ export interface Keyword {
 // Plain words ("Experience", "Skills") count only as the whole heading: a bullet
 // starting "Experience with Snowflake" is content.
 const REQUIRED_HEAD =
-  /^(((key |minimum |basic |essential |core |required )?(requirements?|qualifications?|skills)|experience|education)(\s*(and|&|\/)\s*[\w ]{1,30})?$|required\b|must[- ]haves?\b|minimum qualifications?\b|basic qualifications?\b|what you('|’)?ll (need|bring)\b|what you will (need|bring)\b|what you bring\b|what we('|’)?re looking for\b|you have\b|who you are\b|about you\b|your (skills|experience|background|profile)\b|(the )?ideal candidate\b|skills( and| &) experience\b)/i
-const PREFERRED_HEAD = /^(preferred|nice[- ]to[- ]haves?|bonus|pluses|plus|preferred qualifications?|additional qualifications?|it('|’)?s a plus|extra credit|good to have)\b/i
+  /^(((key |minimum |basic |essential |core |required )?(requirements?|qualifications?|skills)|experience|education)(\s*(and|&|\/)\s*[\w ]{1,30})?$|required\b|must[- ]haves?\b|minimum qualifications?\b|basic qualifications?\b|what you('|’)?ll (need|bring)\b|what you will (need|bring)\b|what you (need|bring)\b|what we('|’)?re looking for\b|you have\b|who you are\b|about you\b|your (skills|experience|background|profile)\b|(the )?ideal candidate\b|skills( and| &) experience\b)/i
+const PREFERRED_HEAD = /^((?:other |additional )?preferred|nice[- ]to[- ]haves?|bonus|pluses|plus|preferred qualifications?|additional qualifications?|it('|’)?s a plus|extra credit|good to have)\b/i
 const OTHER_HEAD =
   /^((key |main |core )?responsibilities\b|essential (functions|duties)\b|what you('|’)?ll (do|be doing)\b|what you will (do|be doing)\b|the (role|opportunity|position)\b|your role\b|role (overview|summary)\b|day to day\b|your impact\b|about (the|this) (job|role|position|opportunity)\b|job (description|summary|overview|details|purpose)\b|position (summary|overview|description)\b|(duties|description|overview|summary)$)/i
 // About the employer, not the job: its products and perks aren't skills you need.
@@ -38,7 +38,7 @@ export function splitPosting(text: string): Record<KeywordTier, string> {
  */
 function lines(text: string): string[] {
   return text
-    .split(/\n+/)
+    .split(/\n+|(?<=[.!?;])\s+(?=(?:required(?: skills| qualifications)?|requirements?|minimum qualifications?|preferred(?: skills| qualifications)?|nice to have|bonus|responsibilities)\s*[:：])/i)
     .flatMap((l) => (l.length > 300 ? l.split(/(?<=[.!?])\s+(?=[A-Z])/) : [l]))
     .map((l) => l.trim())
     .filter(Boolean)
@@ -52,6 +52,14 @@ function split(text: string): { parts: Record<KeywordTier, string>; kept: number
   let jobHeading = false
   let tier: KeywordTier | 'ignore' = 'other'
   for (const line of lines(text)) {
+    // Inline headings such as “Required: SQL, Python” also carry content.
+    const inline = line.match(/^\s*(required(?: skills| qualifications)?|requirements?|minimum qualifications?|preferred(?: skills| qualifications)?|nice to have|bonus|responsibilities)\s*[:：]\s*(.+)$/i)
+    if (inline) {
+      tier = PREFERRED_HEAD.test(inline[1]) ? 'preferred' : OTHER_HEAD.test(inline[1]) ? 'other' : 'required'
+      jobHeading = true
+      out[tier].push(inline[2])
+      continue
+    }
     const head = line.replace(/^[#*\-•\s]+/, '').replace(/[:：]\s*$/, '')
     const isHeading = head.length < 70 && (/[:：]$/.test(line) || !/[.!?]$/.test(line))
     if (isHeading && PREFERRED_HEAD.test(head)) {
@@ -59,7 +67,7 @@ function split(text: string): { parts: Record<KeywordTier, string>; kept: number
       jobHeading = true
       continue
     }
-    if (isHeading && REQUIRED_HEAD.test(head)) {
+    if (isHeading && REQUIRED_HEAD.test(head) && !/^you have .+/i.test(head)) {
       tier = 'required'
       jobHeading = true
       continue
@@ -137,6 +145,7 @@ export const MIN_KEYWORDS = 3
 export const needsDetails = (text: string) => extractKeywords(text).filter(k => k.tech).length < MIN_KEYWORDS
 
 export function extractKeywords(posting: string): Keyword[] {
+  posting = posting.normalize('NFKC')
   const { parts, kept, skipped, lost } = split(posting)
   const found = keywordsIn(parts)
   // A heading the splitter doesn't know can hide the whole job behind "About us".

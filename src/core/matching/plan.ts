@@ -58,6 +58,9 @@ export function resolveValue(
   if (eligibilityKey(key) || eligibilityField(f)) {
     return { ...base, action: 'skip', status: 'skipped', reason: 'Check work eligibility yourself' }
   }
+  if (key === 'resume' && f.kind !== 'file') {
+    return { ...base, action: 'skip', status: 'skipped', reason: 'Paste resume text yourself' }
+  }
   if (key === 'resume' || (key === 'coverLetter' && f.kind === 'file')) {
     return { ...base, action: 'fill', status: 'filled', value: key }
   }

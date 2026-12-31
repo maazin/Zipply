@@ -9,7 +9,7 @@ export interface Quality {
   unexpected: number
   attachments: number
   reversed: number
-  coverage: Partial<Record<AtsName, { filled: number; seen: number }>>
+  coverage: Partial<Record<AtsName, { filled: number; seen: number; required?: number; missing?: number; fileAttempts?: number; attached?: number }>>
 }
 
 export const quality = () => db.quality.get('local')
@@ -40,9 +40,18 @@ export async function measure(event: Event) {
       for (const r of event.reports) {
         if (r.canReplace) continue // Existing answers weren't attempted.
         row.seen++
+        if (r.required) {
+          row.required = (row.required ?? 0) + 1
+          if (r.missing) row.missing = (row.missing ?? 0) + 1
+        }
+        const file = r.source === 'file'
+        if (file) row.fileAttempts = (row.fileAttempts ?? 0) + 1
         if (r.status === 'skipped' || r.missing) continue
         row.filled++
-        if (r.key === 'resume' || r.source === 'file') stats.attachments++
+        if (file) {
+          stats.attachments++
+          row.attached = (row.attached ?? 0) + 1
+        }
       }
     } else {
       // Approved suggestions were already counted as seen when proposed.

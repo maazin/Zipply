@@ -45,6 +45,8 @@ export async function flushQueue(): Promise<{ done: number; left: number }> {
           inSheet.add(rec.appId)
           const entry = await db.applied.where('appId').equals(rec.appId).first()
           if (entry) await db.applied.update(entry.key, { row: row ?? entry.row, synced: true })
+        } else if (item.op === 'resume') {
+          await writeStatus(item.payload as Pick<JobRecord, 'appId' | 'resumeUsed'>)
         } else await writeStatus(item.payload as StatusUpdate)
         await db.queue.delete(item.id!)
         done++

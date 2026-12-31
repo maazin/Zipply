@@ -229,7 +229,8 @@ function main() {
       if (stopped()) return []
       const byZid = new Map(lastReports.map(r => [r.zid, r]))
       const latest = reports.map(r => byZid.get(r.zid) ?? r)
-      await send({ type: 'fill:done', reports: latest, auto: automatic, ats: adapter.name, posting: p }).catch(() => undefined)
+      const attachedId = latest.some(r => r.key === 'resume' && r.status === 'filled' && !r.missing) ? ctx.resume?.id : undefined
+      await send({ type: 'fill:done', attachedId, reports: latest, auto: automatic, ats: adapter.name, posting: p }).catch(() => undefined)
       return latest
     } finally {
       filling = false

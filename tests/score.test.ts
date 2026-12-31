@@ -150,7 +150,7 @@ describe('verdict thresholds', () => {
 describe('match score (Resume-Matcher compute_ats_score)', () => {
   it('weights required skills and title independently from readability', () => {
     const r = computeMatch({ resumeId: 'r', resumeText: RESUME, posting: JD, profile: profile(), jobTitle: 'Data Analyst' })
-    const expected = Math.round(r.keywordMatch * 0.8 + r.titleMatch! * 0.2)
+    const expected = Math.round(r.keywordMatch * 0.6 + r.exampleMatch! * 0.25 + r.titleMatch! * 0.15)
     expect(Math.abs(r.score - expected)).toBeLessThanOrEqual(1)
     // Four sections and an email or phone.
     expect(r.sectionCompleteness).toBe(100)
@@ -159,7 +159,7 @@ describe('match score (Resume-Matcher compute_ats_score)', () => {
   it('leaves out what it can\'t measure and shares its weight', () => {
     const r = computeMatch({ resumeId: 'r', resumeText: RESUME, posting: JD, profile: profile() })
     expect(r.titleMatch).toBeNull()
-    const expected = r.keywordMatch
+    const expected = (r.keywordMatch * 60 + r.exampleMatch! * 25) / 85
     expect(Math.abs(r.score - expected)).toBeLessThanOrEqual(1)
   })
   it('matches the job title in the headline, the summary, or by its words, ignoring seniority', async () => {

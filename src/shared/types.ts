@@ -276,6 +276,7 @@ export interface AppliedEntry {
   /** Added by Gmail sync from an email, not logged by Zipply when you applied. */
   fromEmail?: boolean
   resumeUsed?: string
+  resumeConfirmed?: boolean
   matchScore?: number | ''
   verdict?: string
   synced?: boolean
@@ -291,6 +292,8 @@ export type DimensionResult = 'pass' | 'warn' | 'fail' | 'n/a'
 export interface MatchResult {
   resumeId: string
   score: number
+  evidence?: import('@/core/score/evidence').SkillEvidence[]
+  exampleMatch?: number
   keywordMatch: number
   skillsCoverage: number
   sectionCompleteness: number
@@ -396,7 +399,7 @@ export interface UnmatchedEmail {
 
 export interface QueueItem {
   id?: number
-  op: 'append' | 'status'
+  op: 'append' | 'status' | 'resume'
   payload: unknown
   state?: 'local' | 'pending' | 'failed'
   attempts: number

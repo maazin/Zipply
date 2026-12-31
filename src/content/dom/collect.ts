@@ -83,6 +83,16 @@ function byIds(scope: Document | ShadowRoot, ids: string | null): string {
 
 /** The best human label for a control. */
 export function labelFor(el: Element): string {
+  const lever = el.closest('label')?.querySelector(':scope > .application-label')
+  if (lever && el instanceof HTMLInputElement && !['checkbox', 'radio'].includes(el.type)) return textOf(lever)
+  if (el instanceof HTMLInputElement && el.type === 'file') {
+    // Greenhouse labels each button “Attach”. Its group names the document.
+    const group = el.closest('[role="group"][aria-labelledby]')
+    if (group && group.querySelectorAll('input[type=file]').length === 1) {
+      const name = byIds(group.getRootNode() as Document | ShadowRoot, group.getAttribute('aria-labelledby'))
+      if (name) return name
+    }
+  }
   const labelled = byIds(el.getRootNode() as Document | ShadowRoot, el.getAttribute('aria-labelledby'))
   if (labelled) return labelled
   const labels = (el as HTMLInputElement).labels
@@ -149,7 +159,8 @@ function isRequired(el: Element, label: string): boolean {
   return (
     (el as HTMLInputElement).required ||
     el.getAttribute('aria-required') === 'true' ||
-    /\*\s*$|\(required\)/i.test(label) ||
+    (el instanceof HTMLInputElement && el.type === 'file' && el.closest('[role="group"]')?.getAttribute('aria-required') === 'true') ||
+    /[*✱]\s*$|\(required\)/i.test(label) ||
     // Only the field's own wrapper (two levels), not a whole form styled "required".
     // Class tokens like "required", "is-required" or "field--required" count.
     [el.parentElement, el.parentElement?.parentElement].some((n) => n && String(n.className).split(/\s+/).some((t) => /(^|[_-])required$/i.test(t)))

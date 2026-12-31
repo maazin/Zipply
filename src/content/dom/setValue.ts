@@ -90,10 +90,13 @@ function visibleOptions(doc: Document, owner: HTMLElement): HTMLElement[] {
   const listId = owner.getAttribute('aria-controls') || owner.getAttribute('aria-owns')
   // The list may sit in the same component's shadow root as its input.
   const list = listId ? ((owner.getRootNode() as Document | ShadowRoot).getElementById?.(listId) ?? doc.getElementById(listId)) : null
+  // An announced popup may still be loading. Never use another field's options.
+  if (listId && !list) return []
   const scope: ParentNode = list ?? doc
   // Oracle's lists are grids: each option is a gridcell.
   return queryDeep<HTMLElement>(scope, '[role="option"], [role="gridcell"], [data-automation-id="promptOption"], .select__option, [class*="option" i][id*="option" i]').filter(
-    (o) => o.getClientRects().length > 0 || /jsdom/i.test(navigator.userAgent),
+    (o) => !o.closest('[hidden], [aria-hidden="true"], [aria-disabled="true"], [disabled]') &&
+      (o.getClientRects().length > 0 || /jsdom/i.test(navigator.userAgent)),
   )
 }
 
@@ -177,14 +180,19 @@ export async function comboboxOptions(el: HTMLElement): Promise<string[]> {
 /** Attach a file to an <input type=file>, the way a drop would. */
 export function setFile(el: HTMLInputElement, file: { name: string; mime: string; data: string }): boolean {
   try {
+    const accept = el.accept.toLowerCase().split(',').map(s => s.trim()).filter(Boolean)
+    if (accept.length && !accept.some(t => t === '*/*' || t === file.mime.toLowerCase()
+      || (t.startsWith('.') && file.name.toLowerCase().endsWith(t))
+      || (t.endsWith('/*') && file.mime.startsWith(t.slice(0, -1))))) return false
     const bytes = fromB64(file.data)
+    if (!bytes.length) return false
     const f = new File([bytes], file.name, { type: file.mime })
     const dt = new DataTransfer()
     dt.items.add(f)
     el.files = dt.files
     fire(el, 'input')
     fire(el, 'change')
-    return Boolean(el.files?.length)
+    return el.isConnected && el.files?.length === 1 && el.files[0] === f && el.validity.valid && el.getAttribute('aria-invalid') !== 'true'
   } catch {
     return false
   }

@@ -270,6 +270,10 @@ export async function refreshApplied(): Promise<AppliedEntry[]> {
     for (const q of await db.queue.orderBy('createdAt').toArray()) {
       const rec = q.payload as JobRecord
       if (q.op === 'append' && !rows.has(rec.appId)) rows.set(rec.appId, entryFromRecord(rec))
+      if (q.op === 'resume') {
+        const local = rows.get(rec.appId)
+        if (local) local.resumeUsed = rec.resumeUsed
+      }
       if (q.op === 'status') {
         const local = rows.get(rec.appId) ?? previous.find(e => e.appId === rec.appId)
         if (local) rows.set(rec.appId, { ...local, status: rec.status, firstReply: rec.firstReply, lastStatusChange: rec.lastStatusChange })
@@ -277,6 +281,7 @@ export async function refreshApplied(): Promise<AppliedEntry[]> {
     }
     for (const entry of previous) {
       const current = rows.get(entry.appId)
+      if (current && entry.resumeConfirmed && current.resumeUsed === entry.resumeUsed) current.resumeConfirmed = true
       if (entry.beforeGmail && current?.status === entry.status) current.beforeGmail = entry.beforeGmail
     }
     const result = [...rows.values()]
@@ -345,13 +350,19 @@ export interface StatusUpdate {
 }
 
 /** Write Status, First reply and Last status change for one application. */
-export async function writeStatus(u: StatusUpdate): Promise<void> {
+export async function writeStatus(u: StatusUpdate | { appId: string; resumeUsed: string }): Promise<void> {
   const id = await ensureSheet()
   // Find the row by Application ID (rows can be sorted or edited by hand).
   const col = await gfetch<{ values?: string[][] }>(`${BASE}/${id}/values/${encodeURIComponent(`${APPS}!A:A`)}`, S)
   const idx = (col.values ?? []).findIndex((r) => r[0] === u.appId)
   if (idx < 1) throw new MissingRowError(u.appId)
   const row = idx + 1
+  if ('resumeUsed' in u) {
+    const cell = APPS + '!' + COL['Resume used'] + row
+    await gfetch(BASE + '/' + id + '/values/' + encodeURIComponent(cell) + '?valueInputOption=RAW', S,
+      { method: 'PUT', body: JSON.stringify({ values: [[u.resumeUsed]] }) })
+    return
+  }
   await gfetch(
     `${BASE}/${id}/values/${encodeURIComponent(`${APPS}!${COL['Status']}${row}:${COL['Last status change']}${row}`)}?valueInputOption=USER_ENTERED`,
     S,

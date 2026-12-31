@@ -289,8 +289,7 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
         if (tabJob?.resumeId && samePosting(tabJob.posting, p)) return tabJob
         if (!p.description) return {}
         const c = await runChecks(p, await getProfile())
-        const best = c.thin ? null : c.best
-        return { match: best, verdict: c.verdict, redFlags: c.redFlags, resumeId: best?.resumeId ?? null, resumeTag: best?.tag || best?.name || '' }
+        return { verdict: c.verdict, redFlags: c.redFlags }
       })
     }
     case 'auto:get': {
@@ -351,11 +350,14 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
       const p = msg.posting
       const named = Boolean(p && (p.company || p.title))
       const lastUrl = sender.url ?? job?.lastUrl
+      const meta = msg.attachedId && msg.reports.some(r => r.key === 'resume' && r.status === 'filled' && !r.missing)
+        ? (await listResumes()).find(r => r.id === msg.attachedId) : undefined
+      const attachment = meta ? { id: meta.id, name: meta.name, addedAt: meta.addedAt } : undefined
       // A fill after the last job was logged is a new application; so is a
       // fill with no job yet (the panel never opened, the posting page wasn't read).
       if (!job || (job.loggedAppId && named && !samePosting(job.posting, p!)))
-        await setJob(tabId, named ? { ...bareContext(msg.ats, p!.url, p), filledAt: Date.now(), lastUrl } : null)
-      else await setJob(tabId, { ...job, posting: mergePostingInto(job.posting, p), filledAt: Date.now(), loggedAppId: undefined, lastUrl })
+        await setJob(tabId, named ? { ...bareContext(msg.ats, p!.url, p), attachment, filledAt: Date.now(), lastUrl } : null)
+      else await setJob(tabId, { ...job, attachment: attachment ?? job.attachment, posting: mergePostingInto(job.posting, p), filledAt: Date.now(), loggedAppId: undefined, lastUrl })
       return null
     }
     case 'ai:map':
@@ -381,7 +383,7 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
       if (job?.loggedAppId) return { ok: true, duplicate: true }
       const p = msg.posting
       // Prefer what the confirmation page says if it names a different job.
-      if (p && (p.company || p.title) && (!job || (p.jobId && p.jobId !== job.posting.jobId))) job = { ...(job ?? bareContext(msg.ats, msg.url, p)), posting: { ...(job?.posting ?? p), ...stripEmpty(p) } }
+      if (p && (p.company || p.title) && (!job || (p.jobId && p.jobId !== job.posting.jobId))) job = { ...(job ?? bareContext(msg.ats, msg.url, p)), attachment: undefined, posting: { ...(job?.posting ?? p), ...stripEmpty(p) } }
       if (!job) return { ok: false, error: 'No job context' }
       // On sites without an adapter, a "thank you" page only counts after a fill.
       if (msg.ats === 'Other' && !job.filledAt) return { ok: false, error: 'Not filled by Zipply' }
@@ -397,7 +399,7 @@ async function handle(msg: ContentToBg | PageToBg, sender: chrome.runtime.Messag
     case 'job:set': {
       const prev = await getJob(msg.tabId)
       const same = prev && samePosting(prev.posting, msg.job.posting)
-      await setJob(msg.tabId, { ...msg.job, filledAt: same ? prev.filledAt : undefined, loggedAppId: same ? prev.loggedAppId : undefined, lastUrl: prev?.lastUrl })
+      await setJob(msg.tabId, { ...msg.job, attachment: same ? prev.attachment : undefined, filledAt: same ? prev.filledAt : undefined, loggedAppId: same ? prev.loggedAppId : undefined, lastUrl: prev?.lastUrl })
       return { ok: true }
     }
     case 'log:manual': {

@@ -8,7 +8,7 @@ import { isError, send } from '@/shared/messages'
 import { KEY_DEF, type ProfileKey } from '@/shared/profileKeys'
 import { eligibilityField, eligibilityKey } from '@/core/matching/eligibility'
 import { planFields, resolveValue, type PlanItem } from '@/core/matching/plan'
-import { collectFields, findByZid, readValue, type Collected } from './dom/collect'
+import { collectFields, findByZid, isOn, readValue, type Collected } from './dom/collect'
 import { edited, FillHistory, hasAnswer, observeEdits } from './dom/history'
 import { comboboxOptions, humanPause, sleep, setCheckboxGroup, setChecked, setCombobox, setFile, setRadio, setSelect, setText } from './dom/setValue'
 import type { Adapter } from './adapters'
@@ -66,7 +66,7 @@ async function apply(c: Collected, item: PlanItem, ctx: FillContext, history: Fi
   const el = c.el as HTMLElement
   const kind = c.desc.kind
   if (kind === 'file') {
-    if (item.key !== 'resume') return { status: 'skipped', reason: 'Attach this file yourself' }
+    if (item.key !== 'resume' || /cover[ _-]?letter|transcript|portfolio|reference letter/i.test([c.desc.label, c.desc.ariaLabel, c.desc.name].join(' '))) return { status: 'skipped', reason: 'Attach this file yourself' }
     if (!ctx.resume) return { status: 'skipped', reason: 'Add a resume on the Profile page' }
     return setFile(el as HTMLInputElement, ctx.resume) ? { status: 'filled' } : { status: 'skipped', reason: "Couldn't attach the file" }
   }
@@ -144,7 +144,8 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
   const repeat = adapter.fillRepeating ? await adapter.fillRepeating(ctx.profile, opts.root ?? doc, skip, history) : null
   if (repeat) reports.push(...repeat.reports)
 
-  const all = collectFields(opts.root ?? doc).filter((c) => !skip.has(c.desc.zid) && !repeat?.handled.has(c.desc.zid))
+  const controls = collectFields(opts.root ?? doc)
+  const all = controls.filter((c) => !skip.has(c.desc.zid) && !repeat?.handled.has(c.desc.zid))
   const byZid = new Map(all.map((c) => [c.desc.zid, c]))
   const explicit = adapter.explicit?.(all)
   const plan = planFields(
@@ -185,6 +186,11 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
     }
   }
 
+  // Adapters assign a key once, so the plan alone hides duplicate inputs.
+  // Include controls already processed on previous passes of a changing form.
+  const uploads = new Set(controls.filter(({ desc: d }) => d.kind === 'file' &&
+    (/r[eé]sum[eé]|curriculum vitae|\bcv\b/i.test([d.label, d.ariaLabel, d.name, d.idAttr].join(' ')) ||
+      plan.some(item => item.zid === d.zid && item.key === 'resume'))).map(c => c.desc.zid))
   const toAsk: Ask[] = []
   const count = (kind: Ask['kind']) => toAsk.filter((a) => a.kind === kind).length
   for (const item of plan) {
@@ -192,6 +198,11 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
     const c = byZid.get(item.zid)!
     if (opts.stopped?.()) {
       reports.push(report(c, 'skipped', 'none', { key: item.key, reason: 'Paused' }))
+      continue
+    }
+    if (uploads.size > 1 && uploads.has(item.zid) && !history.replace.has(item.zid)) {
+      tracked.set(c.desc.zid, { c, key: item.key, source: item.source })
+      reports.push(report(c, 'skipped', item.source, { key: item.key, reason: 'Multiple resume fields. Attach your file manually.' }))
       continue
     }
     if (item.action === 'fill') {
@@ -202,10 +213,25 @@ export async function fillPage(adapter: Adapter, ctx: FillContext, doc: Document
       }
       const record = history.capture(c.members ?? [c.el])
       const r = await apply(c, item, ctx, history)
+      const file = c.desc.kind === 'file' ? (c.el as HTMLInputElement).files?.[0] : undefined
       record()
-      tracked.set(c.desc.zid, { c, key: item.key, source: item.source })
-      reports.push(report(c, r.status, item.source, { key: item.key, confidence: item.confidence, reason: r.reason ?? item.reason }))
       await humanPause()
+      if (r.status !== 'skipped' && !edited(c.el)) {
+        const el = c.el
+        const invalid = el.getAttribute('aria-invalid') === 'true' ||
+          ((el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) && !el.validity.valid)
+        const lost = c.desc.kind === 'file' ? !file || (el as HTMLInputElement).files?.[0] !== file
+          : c.desc.kind === 'checkbox' ? isOn(el) !== Boolean(item.checked)
+          : c.desc.kind === 'select' ? (el as HTMLSelectElement).selectedIndex !== item.optionIndex
+          : c.members && item.optionIndex != null ? !c.members[item.optionIndex] || !isOn(c.members[item.optionIndex])
+          : !readValue(c).trim()
+        if (!el.isConnected || invalid || lost) {
+          r.status = 'skipped'
+          r.reason = 'The page changed or rejected this answer. Check it manually.'
+        }
+      }
+      tracked.set(c.desc.zid, { c, key: item.key, source: item.source })
+      reports.push(report(c, r.status, c.desc.kind === 'file' && item.key === 'resume' ? 'file' : item.source, { key: item.key, confidence: item.confidence, reason: r.reason ?? item.reason }))
       continue
     }
 
