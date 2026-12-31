@@ -1,5 +1,3 @@
-// Small UI kit: thin borders and a hairline of shadow, system font, generous
-// spacing, and the logo's gradient on the one main button.
 import * as Switch from '@radix-ui/react-switch'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
 import { LOGO_SVG } from '@/shared/logo'
@@ -15,12 +13,12 @@ export function Button({ variant = 'secondary', size = 'md', className, ...p }: 
     <button
       {...p}
       className={cx(
-        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[11px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none',
+        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none',
         size === 'sm' && 'h-7 px-2.5 text-[13px]',
         size === 'md' && 'h-9 px-3.5 text-sm',
         size === 'lg' && 'h-11 px-5 text-[15px]',
-        variant === 'primary' && 'bg-accent text-accent-ink shadow-sm shadow-accent/20 hover:brightness-105 active:brightness-95',
-        variant === 'secondary' && 'border border-line bg-surface shadow-xs hover:bg-sunken',
+        variant === 'primary' && 'bg-ink text-bg hover:brightness-105 active:brightness-95',
+        variant === 'secondary' && 'border border-line bg-surface hover:bg-sunken',
         variant === 'ghost' && 'text-muted hover:text-ink hover:bg-sunken',
         // Something the AI does: tinted, so it stands apart from plain actions.
         variant === 'soft' && 'bg-accent/10 text-accent hover:bg-accent/15',
@@ -32,12 +30,12 @@ export function Button({ variant = 'secondary', size = 'md', className, ...p }: 
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('rounded-2xl border border-line bg-surface shadow-[0_2px_5px_#13254606,0_8px_24px_#13254604]', className)}>{children}</div>
+  return <div className={cx('rounded-2xl border border-line bg-surface', className)}>{children}</div>
 }
 
 /** A small heading over a group inside a card. */
 export function Label({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('text-[11px] font-semibold uppercase tracking-wide text-faint', className)}>{children}</div>
+  return <div className={cx('text-[13px] font-medium text-muted', className)}>{children}</div>
 }
 
 export function Dot({ tone }: { tone: 'ok' | 'warn' | 'bad' | 'muted' | 'accent' }) {
@@ -64,32 +62,11 @@ export function Chip({ children, tone = 'muted', title, dashed }: { children: Re
   )
 }
 
-/** A score out of 100 as a ring, colored by how good it is. "—" when there's none. */
-export function ScoreRing({ score, size = 64, label }: { score: number | null; size?: number; label?: string }) {
-  const r = 15.5
-  const c = 2 * Math.PI * r
-  const tone = score == null ? 'text-faint' : score >= 75 ? 'text-ok' : score >= 50 ? 'text-warn' : 'text-bad'
-  return (
-    <span className={cx('relative inline-grid shrink-0 place-items-center', tone)} style={{ width: size, height: size }} role="img" aria-label={score == null ? 'No score' : `${label ?? 'Score'} ${score}`}>
-      <svg viewBox="0 0 36 36" width={size} height={size} className="-rotate-90">
-        <circle cx="18" cy="18" r={r} fill="none" stroke="currentColor" strokeOpacity=".15" strokeWidth="3.5" />
-        {score != null && <circle cx="18" cy="18" r={r} fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeDasharray={`${(Math.max(0, Math.min(100, score)) / 100) * c} ${c}`} />}
-      </svg>
-      <span className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-        <span className="text-lg font-bold tabular-nums text-ink">{score ?? '—'}</span>
-        {label && <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide text-faint">{label}</span>}
-      </span>
-    </span>
-  )
-}
-
 const ICONS = {
   check: 'M20 6 9 17l-5-5',
   alert: 'M12 8v5M12 16.5v.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
   minus: 'M6 12h12',
-  bolt: 'M13 2 4 14h7l-1 8 9-12h-7l1-8z',
   pause: 'M9 5v14M15 5v14',
-  sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
   sheet: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16',
   flag: 'M4 22V4M4 4h12l-2 4 2 4H4',
 } as const
@@ -103,7 +80,7 @@ export function Icon({ name, size = 14, className }: { name: keyof typeof ICONS;
   )
 }
 
-const control = 'min-w-0 w-full rounded-[10px] border border-line bg-sunken/55 px-3 py-2 text-sm placeholder:text-faint focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none'
+const control = 'min-w-0 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm placeholder:text-faint focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none'
 
 export function Input(p: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...p} className={cx(control, 'h-9 py-0', p.className)} />

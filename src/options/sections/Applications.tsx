@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowDownToLine, ChevronDown, Search, CalendarClock, BriefcaseBusiness, MessagesSquare, Trophy } from 'lucide-react'
+import { ArrowLeft, ArrowDownToLine, ChevronDown, Search } from 'lucide-react'
 import Fuse from 'fuse.js'
 import Papa from 'papaparse'
 import { liveQuery } from 'dexie'
@@ -102,25 +102,24 @@ export function Applications() {
   const resumes = new Set(confirmed.map(a => a.resumeUsed).filter(Boolean))
   const clear = () => { setQuery(''); setStatus(''); setDue(false) }
   const filters = [
-    { label: 'Total', count: rows.length, icon: BriefcaseBusiness, filter: '' },
-    { label: 'Interview', count: rows.filter(r => r.status === 'Interview').length, icon: MessagesSquare, filter: 'Interview' },
-    { label: 'Offer', count: rows.filter(r => r.status === 'Offer').length, icon: Trophy, filter: 'Offer' },
-    { label: 'Due now', count: rows.filter(dueNow).length, icon: CalendarClock, filter: 'due' },
+    { label: 'Total', count: rows.length, filter: '' },
+    { label: 'Interview', count: rows.filter(r => r.status === 'Interview').length, filter: 'Interview' },
+    { label: 'Offer', count: rows.filter(r => r.status === 'Offer').length, filter: 'Offer' },
+    { label: 'Due now', count: rows.filter(dueNow).length, filter: 'due' },
   ]
   return <main id="applications" className="mx-auto max-w-5xl space-y-5 px-4 py-7 sm:px-8 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <a className="flex items-center gap-1 font-medium text-accent" href="#basics"><ArrowLeft size={16} /> Profile</a>
       <Button disabled={!results.length} onClick={() => download(results)}><ArrowDownToLine size={15} /> Export CSV ({results.length})</Button>
     </header>
-    <h1 className="text-[32px] font-bold">Applications</h1>
+    <h1 className="text-[23px] font-semibold leading-tight">Applications</h1>
     <p className="text-muted">Saved in this browser · Google Sheets is optional. Open a job to edit its status or add a note.</p>
     {error && <p role="alert">Unable to read applications. Unlock your profile and reload.</p>}
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {filters.map(({ label, count, icon: Symbol, filter }) => <button key={label} aria-pressed={filter === 'due' ? due : !due && status === filter}
-        className="rounded-2xl border border-line bg-surface p-4 text-left shadow-xs hover:border-accent/50 aria-pressed:border-accent/40 aria-pressed:bg-accent/10 aria-pressed:text-accent"
+    <div className="flex flex-wrap gap-x-6 border-b border-line">
+      {filters.map(({ label, count, filter }) => <button key={label} aria-pressed={filter === 'due' ? due : !due && status === filter}
+        className="flex items-center gap-2 border-b-2 border-transparent py-2 text-muted hover:text-ink aria-pressed:border-ink aria-pressed:font-medium aria-pressed:text-ink"
         onClick={() => { clear(); if (filter === 'due') setDue(true); else setStatus(filter) }}>
-        <span className="flex items-center justify-between font-medium">{label}<Symbol size={17} /></span>
-        <span className="mt-1 block text-3xl font-semibold tabular-nums">{count}</span>
+        {label} <span className="text-xs tabular-nums text-muted">{count}</span>
       </button>)}
     </div>
     {resumes.size > 0 && <details><summary className="cursor-pointer font-medium">Results by resume</summary>
@@ -141,7 +140,7 @@ export function Applications() {
     </div>
     {(query || due || status) && <button className="font-medium text-accent" onClick={clear}>Clear filters</button>}
     {!results.length && <Card className="p-6 text-center">{rows.length ? 'No matches. Try clearing the filters.' : 'Log a job from the Zipply panel to start your tracker.'}</Card>}
-    <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+    <ul className="divide-y divide-line border-y border-line">
       {results.map(a => <li key={a.key}>
         <button className="grid w-full items-center gap-2 p-4 text-left hover:bg-sunken sm:grid-cols-[1fr_9rem_10rem]" aria-expanded={selected?.key === a.key}
           onClick={() => setSelected(selected?.key === a.key ? null : a)}>

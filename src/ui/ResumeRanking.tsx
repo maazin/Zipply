@@ -1,8 +1,8 @@
-// Your resumes ranked for one job: score bars, what each covers that the best
+// Your resumes ranked for one job: scores, what each covers that the best
 // doesn't, and a line on why the best one wins. Click a row to use that resume.
 import type { ResumeComparison } from '@/core/score/compare'
 import { useState } from 'react'
-import { Chip, cx } from './kit'
+import { Check } from 'lucide-react'
 
 /** Rows shown before "Show all". */
 const TOP = 3
@@ -15,20 +15,17 @@ export function ResumeRanking({ comparison, selected, onSelect }: { comparison: 
   const hidden = comparison.rows.length - rows.length
   return (
     <div className="flex flex-col gap-2" data-testid="resume-ranking">
-      <ul className="flex flex-col gap-1">
+      <ul className="divide-y divide-line">
         {rows.map((r) => {
           const isBest = r.resumeId === bestId
           const isSel = r.resumeId === (selected ?? bestId)
           const body = (
             <>
               <span className="flex items-center gap-2">
+                {onSelect && <Check size={14} aria-hidden className={isSel ? 'text-accent' : 'invisible'} />}
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{r.label}</span>
-                {isBest && <Chip tone="ok">{close ? 'Best, narrowly' : 'Best match'}</Chip>}
-                {!isBest && r.behind > 0 && <span className="text-xs text-faint tabular-nums">−{r.behind}</span>}
+                {isBest && <span className="text-xs text-ok">{close ? 'Best, narrowly' : 'Best match'}</span>}
                 <span className="w-7 text-right text-[13px] font-semibold tabular-nums">{r.score}</span>
-              </span>
-              <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-sunken">
-                <span className={cx('block h-full rounded-full', isBest ? 'bg-ok' : 'bg-faint')} style={{ width: `${Math.max(2, Math.min(100, r.score))}%` }} />
               </span>
               {!isBest && (r.edge.length > 0 || r.lacks.length > 0) && (
                 <span className="mt-1 block text-xs text-muted">
@@ -44,7 +41,7 @@ export function ResumeRanking({ comparison, selected, onSelect }: { comparison: 
                 <button
                   onClick={() => onSelect(r.resumeId)}
                   aria-pressed={isSel}
-                  className={cx('block w-full rounded-lg border px-2.5 py-2 text-left', isSel ? 'border-accent' : 'border-transparent hover:bg-sunken')}
+                  className="block w-full py-2 text-left hover:bg-sunken"
                 >
                   {body}
                 </button>
@@ -60,7 +57,7 @@ export function ResumeRanking({ comparison, selected, onSelect }: { comparison: 
           {all ? 'Show fewer' : `Show all ${comparison.rows.length}`}
         </button>
       )}
-      {why && comparison.rows.length > 1 && <p className="text-xs text-muted">{why}</p>}
+      {why && comparison.rows.length > 1 && <details className="text-xs text-muted"><summary>Why this match?</summary><p className="mt-1">{why}</p></details>}
     </div>
   )
 }

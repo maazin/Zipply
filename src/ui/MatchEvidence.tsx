@@ -9,7 +9,7 @@ export function MatchEvidence({ match }: { match: MatchResult }) {
     ['Job title', match.titleMatch, WEIGHTS.titleMatch],
   ] as const
   const total = parts.reduce((sum, [, score, weight]) => sum + (score == null ? 0 : weight), 0)
-  return <details className="my-2 rounded-lg bg-sunken p-3 text-xs">
+  return <details className="my-2 text-xs text-muted">
     <summary className="cursor-pointer font-medium">How this resume scored · {match.score}/100</summary>
     {parts.map(([label, score, weight]) => score != null && <div key={label} className="mt-2 flex justify-between gap-2">
       <span>{label} · {Math.round(weight * 100 / total)}% weight</span><strong>{score}/100</strong>

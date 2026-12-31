@@ -115,6 +115,7 @@ test('Profile page reopens with the imported profile', async () => {
   await page.goto(`chrome-extension://${extId}/src/options/index.html`)
   await expect(page.locator('#basics input').first()).toHaveValue('Ada')
   await expect(page.getByText('3 of 3 complete')).toBeVisible()
+  await page.getByText('Profile checklist', { exact: false }).click()
   await page.getByRole('link', { name: /Work eligibility/ }).click()
   await expect(page.locator('nav [aria-current]')).toHaveText('Standard answers')
   await page.setViewportSize({ width: 375, height: 720 })

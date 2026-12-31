@@ -40,10 +40,10 @@ const NAV = [
 
 export function Section({ id, title, intro, children }: { id: string; title: string; intro?: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-6">
-      <h2 className="text-lg font-semibold">{title}</h2>
+    <section id={id} className="scroll-mt-6 border-t border-line pt-6">
+      <h2 className="text-base font-semibold">{title}</h2>
       {intro && <p className="mt-1 max-w-2xl text-sm text-muted">{intro}</p>}
-      <Card className="mt-4 p-5">{children}</Card>
+      <div className="mt-4">{children}</div>
     </section>
   )
 }
@@ -128,18 +128,18 @@ export function App() {
   if (route === '#applications') return <Suspense fallback={<Spinner />}><Applications /></Suspense>
 
   return (
-    <div className="mx-auto flex max-w-6xl gap-10 px-4 py-8 sm:px-8">
-      <nav className="glass sticky top-6 hidden h-fit max-h-[calc(100vh-3rem)] w-56 shrink-0 flex-col gap-1 overflow-auto rounded-3xl p-3 md:flex" aria-label="Sections">
-        <div className="mb-2 flex items-center gap-2 p-2 text-lg font-semibold">
-          <Logo size={28} />
+    <div className="mx-auto flex max-w-5xl gap-12 px-4 sm:px-8">
+      <nav className="sticky top-0 hidden h-screen w-52 shrink-0 flex-col overflow-auto border-r border-line pr-5 pt-8 md:flex" aria-label="Sections">
+        <div className="wordmark mb-3 flex items-center gap-2 px-3">
+          <Logo size={22} />
           Zipply
         </div>
         <a href="#applications" className="flex items-center gap-3 rounded-xl px-3 py-2 font-medium text-accent hover:bg-accent/10"><LayoutList size={17} /> Applications <ArrowUpRight className="ml-auto" size={14} /></a>
         {NAV.map(([id, label, Symbol]) => (
           <div key={id}>
             {(id === 'basics' || id === 'status') && <p className="mb-1 mt-3 px-3 text-xs font-semibold text-muted">{id === 'basics' ? 'Profile' : 'Settings'}</p>}
-            <a href={'#' + id} aria-current={active === id ? 'location' : undefined} className={cx('flex items-center gap-3 rounded-xl px-3 py-2 text-sm', active === id ? 'bg-accent/10 font-semibold text-accent' : 'hover:bg-sunken')}>
-              <Symbol size={17} strokeWidth={1.8} /> {label}
+            <a href={'#' + id} aria-current={active === id ? 'location' : undefined} className={cx('flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px]', active === id ? 'bg-sunken font-medium text-ink' : 'text-muted hover:bg-sunken')}>
+              <Symbol size={15} strokeWidth={1.7} /> {label}
             </a>
           </div>
         ))}
@@ -148,11 +148,11 @@ export function App() {
         </div>
       </nav>
 
-      <main className="flex min-w-0 flex-1 flex-col gap-7">
-        <header>
+      <main className="flex min-w-0 flex-1 flex-col gap-6 pt-8">
+        <header className="md:flex md:items-center md:justify-between">
           <a href="#applications" className="float-right md:hidden rounded-lg bg-sunken px-3 py-2 text-sm font-medium text-accent">Applications →</a>
-          <h1 className="text-[32px] font-bold tracking-tight">Your profile</h1>
-          <p className="flex items-center gap-1.5 text-sm text-muted"><LockKeyhole size={14} /> Encrypted in this browser</p>
+          <h1 className="text-[23px] font-semibold leading-tight">Your profile</h1>
+          <p className="flex items-center gap-1.5 text-xs text-muted"><LockKeyhole size={14} /> Encrypted in this browser</p>
           <select className="mt-4 w-full rounded-xl bg-surface p-3 md:hidden" aria-label="Jump to section" value={active}
             onChange={e => { location.hash = e.target.value }}>
             {NAV.map(([id, label]) => <option key={id} value={id}>{label}</option>)}

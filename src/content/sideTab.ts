@@ -18,11 +18,11 @@ const CSS = `
   position: relative; display: flex; align-items: center; box-sizing: border-box;
   width: 44px; height: 44px; padding-left: 6px; border: 0; margin: 0;
   border-radius: 14px 0 0 14px; cursor: pointer; touch-action: none;
-  background: linear-gradient(135deg, #3D7BFF, #6A35F2);
-  box-shadow: 0 4px 16px rgba(36, 30, 110, .32), 0 1px 3px rgba(0, 0, 0, .18);
+  background: #185641;
+  box-shadow: 0 4px 16px rgba(18, 43, 33, .32), 0 1px 3px rgba(0, 0, 0, .18);
   transform: translateX(8px); transition: transform .16s ease, box-shadow .16s ease;
 }
-.tab:hover, .tab:focus-visible, .tab.dragging { transform: translateX(0); box-shadow: 0 6px 22px rgba(36, 30, 110, .42), 0 1px 3px rgba(0, 0, 0, .2); }
+.tab:hover, .tab:focus-visible, .tab.dragging { transform: translateX(0); box-shadow: 0 6px 22px rgba(18, 43, 33, .42), 0 1px 3px rgba(0, 0, 0, .2); }
 .tab:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
 .tab.dragging { cursor: grabbing; transition: none; }
 .tab svg { width: 32px; height: 32px; display: block; pointer-events: none; }

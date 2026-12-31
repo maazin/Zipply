@@ -4,7 +4,7 @@ import { planFields } from '@/core/matching/plan'
 import { collectFields } from '@/content/dom/collect'
 import { DEFAULT_SETTINGS } from '@/shared/defaults'
 import type { Profile } from '@/shared/types'
-import { Button, Card, Input } from '@/ui/kit'
+import { Button, Input } from '@/ui/kit'
 
 export function QuickStart({ profile }: { profile: Profile }) {
   const form = useRef<HTMLDivElement>(null)
@@ -29,18 +29,17 @@ export function QuickStart({ profile }: { profile: Profile }) {
     { label: 'Work eligibility', href: '#answers', done: !!(answers.authorizationCountry && answers.workAuthorized && answers.needsSponsorship) },
   ]
   const complete = steps.filter(s => s.done).length
-  return <Card className="space-y-4 p-5 text-sm">
-    <div className="flex items-center justify-between">
-      <h2 className="text-lg font-semibold">Profile checklist</h2>
-      <span className="text-sm font-semibold tabular-nums text-accent">{complete} of {steps.length} complete</span>
-    </div>
-    <div className="grid gap-2 lg:grid-cols-3">
-      {steps.map(s => <a key={s.href} href={s.href} className="flex items-center gap-2 rounded-xl bg-sunken/70 px-3 py-3 text-[13px] font-medium hover:bg-accent/10">
-        {s.done ? <Check className="shrink-0 rounded-full bg-ok p-0.5 text-surface" size={17} /> : <Circle className="shrink-0 text-faint" size={16} />}
-        <span className="sr-only">{s.done ? 'Complete' : 'Incomplete'}</span>{s.label}<ArrowRight className="ml-auto shrink-0 text-muted" size={14} />
-      </a>)}
-    </div>
-    <details className="border-t border-line pt-3"  onToggle={e => {
+  return <section className="flex flex-wrap items-start justify-between gap-3 text-[13px]">
+    <details className="open:w-full" open={complete < steps.length}>
+      <summary className="text-muted hover:text-ink">Profile checklist · <span>{complete} of {steps.length} complete</span></summary>
+      <div className="mt-2 grid gap-2 lg:grid-cols-3">
+        {steps.map(s => <a key={s.href} href={s.href} className="flex items-center gap-2 rounded-lg py-1.5 pr-2 text-[13px] font-medium hover:bg-accent/10">
+          {s.done ? <Check className="shrink-0 rounded-full text-ok" size={17} /> : <Circle className="shrink-0 text-faint" size={16} />}
+          <span className="sr-only">{s.done ? 'Complete' : 'Incomplete'}</span>{s.label}<ArrowRight className="ml-auto shrink-0 text-muted" size={14} />
+        </a>)}
+      </div>
+    </details>
+    <details className="open:w-full" onToggle={e => {
       if (!e.currentTarget.open) {
         form.current?.querySelectorAll('input').forEach(input => { input.value = '' })
         setMessage('')
@@ -56,5 +55,5 @@ export function QuickStart({ profile }: { profile: Profile }) {
       <Button variant="primary" onClick={practice}>Fill sample</Button>
       <p role="status" className="mt-2">{message}</p>
     </details>
-  </Card>
+  </section>
 }

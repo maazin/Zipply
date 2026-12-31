@@ -8,21 +8,21 @@
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --color-bg: light-dark(#f4f5f9, #101115);
-  --color-surface: light-dark(#ffffff, #1c1d22);
-  --color-sunken: light-dark(#eff1f6, #292a30);
-  --color-line: light-dark(#e0e3ea, #373840);
-  --color-ink: light-dark(#18181b, #f4f4f5);
-  --color-muted: light-dark(#565e70, #b3b6c4);
-  --color-faint: light-dark(#646d80, #a3a8b8);
-  --color-accent: light-dark(#065fcc, #81baff);
-  --color-accent-ink: light-dark(#ffffff, #0b1220);
-  /* The logo's gradient. */
-  --color-brand-from: #3d7bff;
-  --color-brand-to: #6a35f2;
-  --color-ok: light-dark(#15803d, #4ade80);
-  --color-warn: light-dark(#b45309, #fbbf24);
-  --color-bad: light-dark(#c42121, #f87171);
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.375rem;
+  --radius-2xl: 0.5rem;
+  --color-bg: light-dark(#fff, #19191b);
+  --color-surface: light-dark(#fff, #212124);
+  --color-sunken: light-dark(#f3f4f5, #2d2e31);
+  --color-line: light-dark(#e3e4e7, #393a3d);
+  --color-ink: light-dark(#1c1d20, #f4f4f5);
+  --color-muted: light-dark(#575b62, #bbbcc1);
+  --color-faint: light-dark(#686b73, #a2a4aa);
+  --color-accent: light-dark(#185641, #a1d6bc);
+  --color-accent-ink: light-dark(#ffffff, #112b21);
+  --color-ok: light-dark(#226348, #99d2ae);
+  --color-warn: light-dark(#8e5215, #edbd83);
+  --color-bad: light-dark(#a4372b, #ff9c90);
 }
 
 html,
@@ -60,11 +60,10 @@ select {
 button:enabled, summary, select:enabled { cursor: pointer }
 h1, h2 { letter-spacing: -.025em }
 h1 { text-wrap: balance }
-.glass {
-  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
-  backdrop-filter: saturate(160%) blur(22px);
-  border: 1px solid var(--color-line);
-  box-shadow: 0 6px 28px #1027550a;
+.wordmark {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -.035em;
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation: none !important }

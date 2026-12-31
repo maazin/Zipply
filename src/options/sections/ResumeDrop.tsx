@@ -184,16 +184,18 @@ export function ResumeDrop({ profile, update }: { profile: Profile; update: Upda
         const f = e.dataTransfer.files[0]
         if (f) handle(f)
       }}
-      className={cx('flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-dashed bg-accent/4 px-6 py-5 focus-within:ring-2 focus-within:ring-accent text-center transition-colors', over ? 'border-accent bg-surface' : 'border-accent/35 hover:bg-accent/10')}
+      className={cx('flex cursor-pointer flex-wrap items-center gap-3 rounded-xl border border-dashed bg-surface px-5 py-4 focus-within:ring-2 focus-within:ring-accent transition-colors', over ? 'border-accent bg-surface' : 'border-accent/35 hover:bg-accent/10')}
     >
       <input type="file" accept={ACCEPT} className="sr-only" onChange={(e) => e.target.files?.[0] && handle(e.target.files[0])} />
       {busy ? (
         <span className="flex items-center gap-2 text-sm text-muted"><Spinner /> {busy}</span>
       ) : (
         <>
-          <FileUp className="mb-1 text-accent" size={25} strokeWidth={1.7} />
-          <span className="text-sm font-semibold">Drop your resume here <span className="font-medium text-accent">or choose a file</span></span>
-          <span className="text-xs text-muted">PDF or Word. Review the details before saving.</span>
+          <FileUp className="text-accent" size={25} strokeWidth={1.7} />
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-sm font-semibold">Drop your resume here <span className="font-medium text-accent">or choose a file</span></span>
+            <span className="text-xs text-muted">PDF or Word. Review the details before saving.</span>
+          </span>
         </>
       )}
       {error && <span className="text-xs text-bad">{error}</span>}

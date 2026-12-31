@@ -17,7 +17,7 @@ import { continuesJob, mergePostingInto } from '@/core/jobContext'
 import { ResumeRanking } from '@/ui/ResumeRanking'
 import { sinceSummary } from './since'
 import { db, type UnloggedRow } from '@/lib/db'
-import { Button, Card, Chip, Dot, Icon, Input, Label, Logo, ScoreRing, Select, Spinner, cx } from '@/ui/kit'
+import { Button, Card, Dot, Icon, Input, Label, Logo, Select, Spinner, cx } from '@/ui/kit'
 import contentScript from '@/content/index.ts?script'
 import { scrubPersonal } from '@/content/capture'
 import { panelSkips } from '@/shared/excluded'
@@ -363,8 +363,8 @@ export function App() {
     setResumeId(id)
     setManualResume(true)
   }
+  const summary = checks && verdict && <VerdictCard checks={checks} verdict={verdict} score={checks.thin || !match ? null : match.score} />
   const assessment = <>
-      {checks && verdict && <VerdictCard checks={checks} verdict={verdict} score={checks.thin || !match ? null : match.score} />}
 
       {checks && match && (
         <MatchCard key={posting?.url + '|' + resumeId} checks={checks} match={match} resumeId={resumeId} onResume={chooseResume} tabId={tab!.id!} />
@@ -379,8 +379,8 @@ export function App() {
   return (
     <Shell>
       <JobHeader title={posting?.title || 'This page'} company={posting?.company || (tab?.url ? new URL(tab.url).hostname : '')} location={posting?.location ?? ''} ats={ats} />
-      {!hasForm && assessment}
-      <div className={cx('flex flex-col gap-2', hasForm && 'glass sticky top-1 z-10 rounded-2xl p-3')}>
+      {!hasForm && summary}
+      <div className="flex flex-col gap-2">
         {resumes.length > 0 && <label className="flex items-center gap-2 text-xs font-medium">
           Resume
           <Select aria-label="Selected resume" className="min-w-0 flex-1" value={resumeId ?? ''} disabled={filling}
@@ -389,32 +389,33 @@ export function App() {
           </Select>
         </label>}
         <div className="flex gap-2">
-          <Button variant="primary" size="lg" className="min-w-0 flex-1" onClick={() => fill()} disabled={filling || (!hasForm && (!posting || armed))}>
-            {filling ? <><Spinner /> Filling…</> : <><Icon name="bolt" size={16} /><span className="truncate">{hasForm ? 'Fill this page' : armed ? 'Will fill the application' : 'Fill the application when it opens'}</span></>}
+          <Button variant="primary" className="min-h-10 min-w-0 flex-1 px-2!" onClick={() => fill()} disabled={filling || (!hasForm && (!posting || armed))}>
+            {filling ? <><Spinner /> Filling…</> : <><span className="whitespace-normal leading-tight">{hasForm ? 'Fill this page' : armed ? 'Will fill the application' : 'Fill the application when it opens'}</span></>}
           </Button>
           {(filling || armed) && (
-            <Button size="lg" className="shrink-0" onClick={pause} title="Stop filling. Nothing more is filled, on this page or the next steps, until you press Fill.">
+            <Button className="min-h-10 shrink-0" onClick={pause} title="Stop filling. Nothing more is filled, on this page or the next steps, until you press Fill.">
               <Icon name="pause" size={15} />Pause
             </Button>
           )}
         </div>
         {paused ? (
-          <p className="text-center text-xs text-muted" data-testid="paused">Paused. Nothing more is filled until you press Fill.</p>
+          <p className="text-xs text-muted" data-testid="paused">Paused. Nothing more is filled until you press Fill.</p>
         ) : !hasForm ? (
-          <p className="text-center text-xs text-muted">
+          <p className="text-xs text-muted">
             {armed ? 'Click Apply. If the destination changes, review it and press Fill there.' : posting ? (main?.targets.length ? 'Allow the Apply link to ' + new URL(main.targets[0]).host + ' for five minutes.' : 'Only forms opening on this page will fill automatically.') : 'No application form on this page yet.'}
           </p>
         ) : armed && !filling ? (
-          <p className="text-center text-xs text-muted">Autofill is on for this application.</p>
+          <p className="text-xs text-muted">Autofill is on for this application.</p>
         ) : null}
-        {error && <p className="text-center text-xs text-bad">{error}</p>}
+        {error && <p className="text-xs text-bad">{error}</p>}
       </div>
 
-      {undoFrame != null && <Button size="sm" disabled={filling} onClick={undo}><Undo2 size={15} />Undo last fill</Button>}
+      {undoFrame != null && <Button size="sm" variant="ghost" disabled={filling} onClick={undo}><Undo2 size={15} />Undo last fill</Button>}
       {undoNote && <p role="status" className="text-xs text-muted">{undoNote}</p>}
       {reports && <FieldList reports={reports} tabId={tab!.id!} onReplace={(zid) => fill([zid])} busy={filling} />}
 
-      {hasForm && assessment}
+      {hasForm && summary}
+      {assessment}
       <LogRow tabId={tab!.id!} state={logState} onLogged={setLogState} hasPosting={Boolean(posting)} />
 
       {hasForm && <CaptureForm tabId={tab!.id!} frames={frames} host={tab?.url ? new URL(tab.url).hostname : 'page'} profile={profile} />}
@@ -434,15 +435,13 @@ function mergeReports(prev: FieldReport[] | null, next: FieldReport[], frameId: 
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative isolate mx-auto flex min-h-screen max-w-xl flex-col gap-3 px-3 py-4">
-      {/* A wash of the logo's colors behind the top of the panel. */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-44 bg-linear-to-b from-accent/10 via-accent/5 to-transparent" />
-      <div className="flex items-center justify-between">
-        <span className="flex items-center gap-2 text-sm font-bold tracking-tight">
+    <div className="mx-auto flex min-h-screen max-w-xl flex-col gap-4 px-4 pb-6 pt-3">
+      <div className="flex items-center justify-between border-b border-line pb-3">
+        <span className="wordmark flex items-center gap-2">
           <Logo size={22} />
           Zipply
         </span>
-        <button className="ml-auto mr-2 flex items-center gap-1.5 rounded-full bg-surface/80 px-3 py-1.5 text-xs font-semibold text-accent" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html#applications') })}><LayoutList size={14} />Applications</button>
+        <button className="ml-auto mr-2 flex items-center gap-1.5 rounded-lg hover:bg-sunken px-2 py-1.5 text-xs font-semibold text-accent" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html#applications') })}><LayoutList size={14} />Applications</button>
         <button aria-label="Profile and settings" title="Profile and settings" onClick={openProfile} className="rounded-md p-1 text-muted hover:bg-sunken hover:text-ink">
           <Settings2 size={18} />
         </button>
@@ -452,20 +451,15 @@ function Shell({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** The job: a tile with the company's initial, the title, and where it is. */
 function JobHeader({ title, company, location, ats }: { title: string; company: string; location: string; ats: ScanResult['ats'] }) {
-  const initial = (company.replace(/^(the|www)\b\.?\s*/i, '').match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase()
   return (
-    <header className="flex items-start gap-3 px-1 py-2">
-      <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-xl bg-linear-to-br from-brand-from to-brand-to text-lg font-bold text-white shadow-sm shadow-brand-to/25">
-        {initial}
-      </span>
+    <header className="break-words">
       <div className="min-w-0 flex-1">
-        <h1 className="line-clamp-2 text-[19px] font-bold leading-snug">{title}</h1>
+        <h1 className="text-xl font-semibold leading-tight">{title}</h1>
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-muted">
           {company && <span className="max-w-full truncate font-medium text-ink/80">{company}</span>}
           {location && <><span aria-hidden className="text-faint">·</span><span className="max-w-full truncate">{location}</span></>}
-          {ats !== 'Other' && <Chip>{ats}</Chip>}
+          {ats !== 'Other' && <span className="text-faint">· {ats}</span>}
         </div>
       </div>
     </header>
@@ -495,29 +489,25 @@ function Unlock({ onDone }: { onDone: () => void }) {
   )
 }
 
-const VERDICT_TONE = { Apply: 'bg-ok/12 text-ok ring-ok/25', Maybe: 'bg-warn/12 text-warn ring-warn/25', Skip: 'bg-bad/12 text-bad ring-bad/25' } as const
+const VERDICT_TONE = { Apply: 'text-ok', Maybe: 'text-warn', Skip: 'text-bad' } as const
 
-/** Should you apply: the match score as a ring, the verdict and why, and anything to watch for. */
+/** Should you apply: the match score, the verdict and why, and anything to watch for. */
 function VerdictCard({ checks, verdict, score }: { checks: ChecksResult; verdict: NonNullable<ReturnType<typeof computeVerdict>>; score: number | null }) {
   const [open, setOpen] = useState(false)
   const { applied, redFlags } = checks
   return (
-    <Card className="p-4">
-      <div className="flex items-center gap-4">
-        <ScoreRing score={score} label="match" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className={cx('rounded-full px-2.5 py-0.5 text-sm font-semibold ring-1 ring-inset', VERDICT_TONE[verdict.verdict])}>{checks.thin && !verdict.blockers.length ? 'Unscored' : verdict.verdict}</span>
-            <button className="rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-sunken hover:text-ink" onClick={() => setOpen(!open)} aria-expanded={open}>
-              {open ? 'Hide' : 'Details'}
-            </button>
-          </div>
-          <p className="mt-1.5 text-[13px] leading-snug text-muted">{verdict.reason}</p>
-          {checks.thin && <p data-testid="thin-posting" className="mt-1 text-xs text-muted">
-            {verdict.blockers.length > 0 && 'Need more job details. '}Expand the listing or paste a fuller description under Resumes.
-          </p>}
-        </div>
+    <section aria-label="Job fit">
+      <div className="flex flex-wrap items-baseline gap-2">
+        {score != null && <span className="font-medium tabular-nums">{score}<span className="text-muted">/100 match</span></span>}
+        <span className={cx('text-sm font-semibold', VERDICT_TONE[verdict.verdict])}>{checks.thin && !verdict.blockers.length ? 'Unscored' : verdict.verdict}</span>
+        <button className="ml-auto text-xs text-muted hover:underline" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? 'Hide' : 'Details'}
+        </button>
       </div>
+      <p className="mt-1 text-[13px] text-muted">{verdict.reason}</p>
+      {checks.thin && <p data-testid="thin-posting" className="mt-1 text-xs text-muted">
+        {verdict.blockers.length > 0 && 'Need more job details. '}Expand the listing or paste a fuller description under Resumes.
+      </p>}
 
       {appliedLine(applied) && (
         <p className={cx('mt-3 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium', applied.alreadyApplied ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn')}>
@@ -526,13 +516,9 @@ function VerdictCard({ checks, verdict, score }: { checks: ChecksResult; verdict
       )}
 
       {redFlags.flags.length > 0 && (
-        <div className="mt-3 border-t border-line pt-3">
-          <Label>{redFlags.tier}</Label>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {redFlags.flags.map((f) => (
-              <Chip key={f} tone="warn"><Icon name="alert" size={12} />{f}</Chip>
-            ))}
-          </div>
+        <div className="mt-2 text-xs text-warn">
+          <span className="sr-only">{redFlags.tier}</span>
+          {redFlags.flags.map(f => <div key={f} className="flex items-center gap-1.5"><Icon name="alert" size={13} />{f}</div>)}
         </div>
       )}
 
@@ -549,7 +535,7 @@ function VerdictCard({ checks, verdict, score }: { checks: ChecksResult; verdict
           ))}
         </dl>
       )}
-    </Card>
+    </section>
   )
 }
 
@@ -563,21 +549,17 @@ function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: Check
   const [busy, setBusy] = useState(false)
   const gradeTone = match.ats.grade === 'Good' ? 'ok' : match.ats.grade === 'Fix' ? 'warn' : 'bad'
   return (
-    <Card className="p-4">
+    <section className="border-t border-line pt-4">
       <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <Label>Your resume</Label>
-          <div className="mt-0.5 truncate text-sm font-medium">{match.tag || match.name}</div>
-        </div>
+        <h2 className="text-sm font-semibold">{!checks.thin && checks.matches.length > 1 ? 'Compare resumes' : 'Resume details'}</h2>
         <button className="shrink-0" onClick={() => setShowAts(!showAts)} aria-expanded={showAts}>
-          <Chip tone={gradeTone} title="Can an ATS read this resume?">ATS read: {match.ats.grade}</Chip>
+          <span className={cx('text-xs hover:underline', gradeTone === 'ok' ? 'text-muted' : gradeTone === 'warn' ? 'text-warn' : 'text-bad')} title="Can an ATS read this resume?">ATS read: {match.ats.grade} {showAts ? '−' : '+'}</span>
         </button>
       </div>
 
 
       {!checks.thin && checks.matches.length > 1 && (
-        <div className="mt-3 border-t border-line pt-3">
-          <Label className="mb-1.5">Your resumes for this job</Label>
+        <div className="mt-1">
           <ResumeRanking comparison={checks.comparison} selected={resumeId} onSelect={onResume} />
         </div>
       )}
@@ -599,20 +581,20 @@ function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: Check
           {match.matched.length > 0 && (
             <div data-testid="matched-keywords">
               <Label>Top matches · {match.matched.length} of {match.matched.length + match.canAdd.length + match.realGap.length} keywords</Label>
-              <div className="mt-1.5 flex flex-wrap gap-1">{match.matched.slice(0, TOP_MATCHES).map((k) => <Chip key={k} tone="ok"><Icon name="check" size={11} />{k}</Chip>)}</div>
+              <p className="mt-1 text-[13px] leading-relaxed">{match.matched.slice(0, TOP_MATCHES).join(', ')}</p>
             </div>
           )}
           {!!match.requiredMissing?.length && <p className="text-xs text-warn">Required skills missing from this resume · {match.requiredMissing.join(', ')}</p>}
           {match.canAdd.length > 0 && (
             <div>
               <Label>Found in your other materials</Label>
-              <div className="mt-1.5 flex flex-wrap gap-1">{match.canAdd.map((k) => <Chip key={k} tone="warn">+ {k}</Chip>)}</div>
+              <p className="mt-1 text-[13px] leading-relaxed">{match.canAdd.join(', ')}</p>
             </div>
           )}
           {match.realGap.length > 0 && (
             <div>
               <Label>Not found in your materials</Label>
-              <div className="mt-1.5 flex flex-wrap gap-1">{match.realGap.map((k) => <Chip key={k} dashed>{k}</Chip>)}</div>
+              <p className="mt-1 text-[13px] leading-relaxed">{match.realGap.join(', ')}</p>
             </div>
           )}
         </div>
@@ -639,11 +621,11 @@ function MatchCard({ checks, match, resumeId, onResume, tabId }: { checks: Check
             setBusy(false)
           }
         }}>
-          {busy ? <Spinner /> : <Icon name="sparkle" />} {preview ? 'Approve and generate' : 'Suggest bullet rewrites'}
+          {busy && <Spinner />} {preview ? 'Approve and generate' : 'Suggest bullet rewrites'}
         </Button>
       )}
       {tips && <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-sunken p-3 font-sans text-[13px]">{tips.text}</pre>}
-    </Card>
+    </section>
   )
 }
 
@@ -670,31 +652,31 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
   const missing = reports.filter((r) => r.missing).length
   const sorted = [...reports].sort((a, b) => rank(a) - rank(b))
   return (
-    <Card>
-      <div className="border-b border-line px-4 pt-3 pb-2.5">
+    <section aria-label="Review answers">
+      <div className="border-t border-line pt-4 pb-2">
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
           <span className="font-semibold">{filled} of {reports.length} filled</span>
           <span className="ml-auto flex items-center gap-1.5 text-muted"><Dot tone="warn" />{check} to check</span>
           {missing > 0 && <span className="flex items-center gap-1.5 text-bad"><Dot tone="bad" />{missing} required</span>}
         </div>
         {/* Filled, then to check, then required and empty; the rest is what's left for you. */}
-        <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-sunken" aria-hidden>
+        <div className="mt-2 flex h-0.5 overflow-hidden rounded-full bg-sunken" aria-hidden>
           <span className="bg-ok" style={{ width: `${(routine / Math.max(1, reports.length)) * 100}%` }} />
           <span className="bg-warn" style={{ width: `${(check / Math.max(1, reports.length)) * 100}%` }} />
           <span className="bg-bad" style={{ width: `${(missing / Math.max(1, reports.length)) * 100}%` }} />
         </div>
       </div>
-      <ul className="max-h-[52vh] overflow-y-auto py-1">
+      <ul className="divide-y divide-line py-1">
         {sorted.filter(r => expanded || rank(r) < 3).map((r, i) => (
           <li key={`${r.frameId}:${r.zid}:${i}`} className="flex flex-wrap items-start">
             <button
               disabled={!r.zid}
               onClick={() => r.zid && sendToFrame(tabId, r.frameId ?? 0, { type: 'focus', zid: r.zid }).catch(() => undefined)}
-              className="flex min-w-0 flex-1 items-start gap-2.5 px-4 py-1.5 text-left hover:bg-sunken disabled:hover:bg-transparent"
+              className="flex min-w-0 flex-1 items-start gap-2 py-3 text-left hover:bg-sunken disabled:hover:bg-transparent"
             >
               <StatusIcon r={r} />
               <span className="min-w-0 flex-1">
-                <span className={cx('block text-[13px]', !r.proposalId && r.key !== 'workAuthorized' && r.key !== 'needsSponsorship' ? 'truncate' : 'break-words', r.missing && 'text-bad')}>
+                <span className={cx('block break-words text-[13px]', r.missing && 'text-bad')}>
                   {r.label}
                   {r.status === 'draft' && <span className="ml-1.5 rounded bg-ok/12 px-1 py-px text-[11px] font-medium text-ok">Approved</span>}
                 </span>
@@ -716,7 +698,7 @@ function FieldList({ reports, tabId, onReplace, busy }: { reports: FieldReport[]
       {routine > 0 && <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? 'Hide' : 'Show'} {routine} other filled answers
       </Button>}
-    </Card>
+    </section>
   )
 }
 
@@ -795,7 +777,7 @@ function AskAi({ report, tabId }: { report: FieldReport; tabId: number }) {
           if (isError(r)) setNote(r.error)
         }}
       >
-        {busy ? <><Spinner /> Asking…</> : <><Icon name="sparkle" size={12} />Ask AI</>}
+        {busy ? <><Spinner /> Asking…</> : 'Ask AI'}
       </Button>
       {note && <span className="max-w-40 text-right text-xs text-bad">{note}</span>}
     </div>
