@@ -8,7 +8,8 @@ import type { SalaryRange, WorkMode } from '@/shared/types'
 import { findBadWord } from '@/shared/text'
 
 const WORD_NUM: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
-const N = String.raw`(\d{1,2}|zero|one|two|three|four|five|six|seven|eight|nine|ten)`
+/** Never the tail of a longer number: "111 years" isn't 11, and "1.5 years" isn't 5. */
+const N = String.raw`(?<!\w|\d[.,])(\d{1,2}(?:\.\d)?|zero|one|two|three|four|five|six|seven|eight|nine|ten)`
 /**
  * "3 years", "3+ years", "(3) years", "3-5 years", "0–2 years", "1 to 3 years",
  * "three years". Started from Auto_job_applier_linkedIn's re_experience, which
@@ -17,6 +18,10 @@ const N = String.raw`(\d{1,2}|zero|one|two|three|four|five|six|seven|eight|nine|
 const RE_EXPERIENCE = new RegExp(String.raw`\(?\s*${N}\s*\)?\s*(\+)?\s*(?:(?:-|–|—|to)\s*\(?\s*${N}\s*\)?\s*\+?\s*)?\+?\s*years?\b`, 'gi')
 /** Mentions of years that aren't experience. */
 const NOT_EXPERIENCE = /year degree|years? old|years? of age|(last|past|next|within|every|first) \d+(\+)? years|years? (in business|of history|ago|contract|commitment|term|program|warranty)/
+/** The company's own years: "we've spent 11 years delivering", "for over 10 years, we've", "celebrating 12 years". */
+const COMPANY_HISTORY = /\bwe(?:['’]ve| have)\b.{0,60}\b(?:spent|served|helped|delivered|operated|grown|led|built|been)\b|\bcelebrat\w+\b|\b(?:anniversary|legacy|heritage)\b/i
+/** Wording about the person, which makes it a requirement after all. */
+const ABOUT_YOU = /\b(experience|you|your|candidates?|applicants?|requir\w+|minimum|at least|must|need\w*|looking|seeking|proficien\w+|knowledge)\b/i
 /** Wording that makes it nice to have rather than required. */
 const PREFERRED = /\b(prefer(?:red|ably|ence)?|ideal(?:ly)?|nice[- ]to[- ]have|a plus|bonus|desired|desirable|advantage(?:ous)?)\b/i
 /** A heading line like "Preferred qualifications" or "Nice to have". */
@@ -49,6 +54,7 @@ export function experienceAsk(text: string): ExperienceAsk | null {
       continue
     }
     for (const sentence of line.split(/(?<=[.;!?])\s+/)) {
+      if (COMPANY_HISTORY.test(sentence) && !ABOUT_YOU.test(sentence)) continue
       for (const m of sentence.matchAll(RE_EXPERIENCE)) {
         const at = m.index ?? 0
         const ctx = sentence.slice(Math.max(0, at - 10), at + m[0].length + 14).toLowerCase()

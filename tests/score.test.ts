@@ -217,6 +217,20 @@ describe('posting signals', () => {
     expect(yearsRequired('A 2 year contract. Founded over the past 10 years.')).toBeNull()
     expect(yearsRequired('Must be 18 years old')).toBeNull()
   })
+  it('never reads the end of a longer number', () => {
+    expect(yearsRequired('111 years of retail')).toBeNull()
+    expect(yearsRequired('100+ years of combined experience')).toBeNull()
+    expect(yearsRequired('1.5 years of experience')).toBe(1.5)
+    expect(experienceAsk('0.5-2 years of experience')).toEqual({ min: 0.5, max: 2, preferred: false })
+  })
+  it("skips the company's own history, but not what it asks of you", () => {
+    expect(yearsRequired("At Globex, we've spent 11 years delivering brands, style, and value.")).toBeNull()
+    expect(yearsRequired('For over 10 years, we have helped retailers grow.')).toBeNull()
+    expect(yearsRequired('Celebrating 12 years in retail!')).toBeNull()
+    expect(yearsRequired("We've been looking for someone with 5 years of Python.")).toBe(5)
+    expect(yearsRequired('We need 3 years of SQL')).toBe(3)
+    expect(yearsRequired('Have built web apps for 3 years')).toBe(3)
+  })
   it('parses salary ranges', () => {
     expect(parseSalary('Pay: $60,000 - $120,000 per year')).toMatchObject({ min: 60000, max: 120000, period: 'year' })
     expect(parseSalary('$45/hr to $55/hr')).toMatchObject({ min: 45, max: 55, period: 'hour' })
@@ -264,6 +278,17 @@ describe('verdict (career-ops rubric)', () => {
     }
     const mid = computeVerdict({ posting: posting({ description: '2–4 years of experience' }), profile: profile(), matchScore: 82 }).dimensions.find((x) => x.name === 'Level')!
     expect(mid).toMatchObject({ result: 'warn', note: 'Asks for 2–4 years, you have 1' })
+  })
+  it("doesn't take a 111-year-old company for a job asking 11+ years", () => {
+    // Bealls' AI Specialist, a posting for recent graduates.
+    const description = `WHY JOIN BEALLS?
+At Beall's Inc., we've spent 111 years delivering brands, style, and value while creating exceptional experiences for our guests. As a family-owned, leading off-price retailer with more than 650 stores across 23 states, we remain committed to our entrepreneurial spirit.
+The AI Specialist is an early-career technology position, ideal for a recent graduate.
+Required qualifications
+* Bachelor's in Computer Science or a related field; recent and upcoming graduates are encouraged to apply.
+* Working knowledge of Python and SQL, demonstrated through coursework, internships, or personal projects.`
+    const lvl = computeVerdict({ posting: posting({ title: 'AI Specialist', description }), profile: profile(), matchScore: 58 }).dimensions.find((x) => x.name === 'Level')!
+    expect(lvl).toMatchObject({ result: 'pass', note: 'No experience requirement found' })
   })
   it('preferred years only warn, never fail', () => {
     const p = profile()
